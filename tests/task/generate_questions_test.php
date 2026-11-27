@@ -74,7 +74,7 @@ final class generate_questions_test extends \advanced_testcase {
             }
             $createdtime = 2000000000;
             $this->mock_clock_with_frozen($createdtime);
-            $ids = utils::store_questiongen_data($data);
+            $ids = utils::store_questiongen_data($data, $scenario === 'fixed' ? null : utils::prepare_selection($data));
             foreach ($DB->get_records_list('qbank_questiongen', 'id', $ids) as $record) {
                 $this->assertEquals($createdtime, $record->timecreated);
                 $this->assertEquals($createdtime, $record->timemodified);

@@ -97,9 +97,9 @@ class utils {
         global $DB, $USER;
         // ID of the selected preset.
         $preset = $data->preset ?? 0;
-        $automatic = !empty($data->selectionmode);
+        $automatic = (int) ($data->selectionmode ?? story_form::SELECTION_FIXED) === story_form::SELECTION_AUTOMATIC;
         if ($automatic && $selection === null) {
-            $selection = self::prepare_selection($data);
+            throw new \coding_exception('Automatic preset selection requires the snapshot validated by the form');
         }
         $transaction = $DB->start_delegated_transaction();
 
@@ -113,7 +113,7 @@ class utils {
         $dbrecord->timecreated = \core\di::get(\core\clock::class)->time();
         $dbrecord->timemodified = $dbrecord->timecreated;
         $dbrecord->tries = 1;
-        $dbrecord->selectionmode = $automatic ? 1 : 0;
+        $dbrecord->selectionmode = $automatic ? story_form::SELECTION_AUTOMATIC : story_form::SELECTION_FIXED;
 
         if (intval($data->mode) === story_form::QUESTIONGEN_MODE_TOPIC) {
             $dbrecord->story = self::filter_prompts($data->topic);

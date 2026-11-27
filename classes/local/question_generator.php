@@ -159,8 +159,6 @@ EOT;
      * @return stdClass|null Selected snapshot or null after invalid responses
      */
     public function select_preset(stdClass $data, stdClass $selection, bool $sendexistingquestionsascontext): ?stdClass {
-        global $CFG;
-        require_once($CFG->dirroot . '/question/engine/bank.php');
         $catalogue = (array) $selection->catalogue;
         // With one permitted candidate there is no selection decision, so avoid an extra AI request.
         if (count($catalogue) === 1) {
