@@ -194,7 +194,8 @@ EOT;
         for ($attempt = 0; $attempt < 2; $attempt++) {
             $response = $this->retrieve_llm_response($messages);
             if ($response['errormessage'] !== '') {
-                throw new questiongen_exception('errorselectionprovider', 'qbank_questiongen');
+                // The AI manager message is localised and user-facing, e.g. an exhausted quota.
+                throw new questiongen_exception('errorairequest', 'qbank_questiongen', '', $response['errormessage']);
             }
             try {
                 $answer = json_decode($response['generatedquestiontext'], false, 512, JSON_THROW_ON_ERROR);
@@ -589,6 +590,12 @@ EOT;
         if ($result->get_code() === 200) {
             $return['generatedquestiontext'] = $result->get_content();
         } else {
+            // Diagnostics go to the task log only; the returned message is shown to the user.
+            mtrace('Question generation failed. The external LLM returned code ' . $result->get_code() . ':');
+            mtrace($result->get_errormessage());
+            if (!empty($result->get_debuginfo())) {
+                mtrace($result->get_debuginfo());
+            }
             $return['errormessage'] = $result->get_errormessage() ?: get_string('errorselectionprovider', 'qbank_questiongen');
         }
         return $return;
