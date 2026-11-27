@@ -50,12 +50,7 @@ class generate_questions extends \core\task\adhoc_task {
             // Check every record before reading course content or calling AI; permissions may have changed since submission.
             foreach ($questiongenrecords as $record) {
                 if ((int) $record->userid !== (int) $USER->id) {
-                    throw new \required_capability_exception(
-                        \context_system::instance(),
-                        'moodle/question:add',
-                        'nopermissions',
-                        ''
-                    );
+                    throw new \coding_exception('Question generation request ' . $record->id . ' does not belong to the task user');
                 }
                 $category = $DB->get_record('question_categories', ['id' => $record->category], '*', MUST_EXIST);
                 require_capability('moodle/question:add', \context::instance_by_id($category->contextid));
