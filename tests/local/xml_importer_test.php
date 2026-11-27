@@ -240,6 +240,33 @@ final class xml_importer_test extends \advanced_testcase {
     }
 
     /**
+     * Cleaning HTML fields must not alter plain-text fields such as names and short answers.
+     */
+    public function test_import_keeps_plain_text(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $bank = question_bank_helper::create_default_open_instance($course, 'plain');
+        $generator = $this->getDataGenerator()->get_plugin_generator('core_question');
+        $category = $generator->create_question_category(['contextid' => $bank->context->id]);
+        $response = new stdClass();
+        $response->text = '<?xml version="1.0" encoding="UTF-8"?><quiz><question type="shortanswer">'
+            . '<name><text>Tom &amp; Jerry</text></name>'
+            . '<questiontext format="html"><text><![CDATA[<p>Who?</p><script>alert(1)</script>]]></text></questiontext>'
+            . '<answer fraction="100" format="moodle_auto_format"><text>Tom &amp; Jerry</text>'
+            . '<feedback format="html"><text>Right</text></feedback></answer>'
+            . '<answer fraction="50" format="moodle_auto_format"><text>a&lt;b</text>'
+            . '<feedback format="html"><text>Close</text></feedback></answer>'
+            . '</question></quiz>';
+        $this->assertTrue(xml_importer::parse_questions($category->id, $response, false));
+        $record = $DB->get_record('question', ['name' => 'Tom & Jerry'], '*', MUST_EXIST);
+        $this->assertStringNotContainsString('<script', $record->questiontext);
+        $answers = array_values($DB->get_records_menu('question_answers', ['question' => $record->id], 'id', 'id, answer'));
+        $this->assertSame(['Tom & Jerry', 'a<b'], $answers);
+    }
+
+    /**
      * Helper function importing a fixture question and returns the imported question.
      *
      * @param int $qcatid The question category id to which the question should be imported

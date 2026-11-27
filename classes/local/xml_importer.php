@@ -136,28 +136,6 @@ class xml_importer {
         $context = \context::instance_by_id($category->contextid);
         // Recheck permission at the write boundary, including calls that do not originate from the generation form.
         require_capability('moodle/question:add', $context);
-        $document = new \DOMDocument();
-        $document->loadXML($llmresponse->text, LIBXML_NONET);
-        // XML validity does not make its HTML trusted; clean text before Core stores and later renders the question.
-        foreach ($document->getElementsByTagName('text') as $text) {
-            $parent = $text->parentNode;
-            assert($parent instanceof \DOMElement);
-            $format = $parent->getAttribute('format');
-            if ($format === 'plain_text') {
-                continue;
-            }
-            $content = $text->textContent;
-            if ($format === 'markdown') {
-                // Clean the rendered representation and update the format so it is not interpreted as Markdown again.
-                $content = format_text($content, FORMAT_MARKDOWN, [
-                    'context' => $context, 'filter' => false, 'noclean' => false, 'para' => false,
-                ]);
-                $parent->setAttribute('format', 'html');
-            }
-            $text->textContent = clean_text($content, FORMAT_HTML);
-        }
-        $llmresponse->text = $document->saveXML();
-
         // Eventually add a prefix to the question title. We have to do this in the XML before importing.
         $llmresponse->text = self::add_aiidentifiers($llmresponse->text, $addidentifier);
 
@@ -175,8 +153,79 @@ class xml_importer {
 
         require_once($formatfile);
 
-        $classname = 'qformat_xml';
-        $qformat = new $classname();
+        // XML validity does not make its HTML trusted. Clean the parsed editor fields before Core stores them;
+        // plain-text fields such as names and short answers must stay unchanged.
+        $qformat = new class ($context) extends \qformat_xml {
+            /**
+             * Create the importer.
+             *
+             * @param \context $targetcontext Context of the target question category
+             */
+            public function __construct(
+                /** @var \context Context of the target question category. */
+                private readonly \context $targetcontext
+            ) {
+            }
+
+            #[\Override]
+            public function readquestions($lines) {
+                // Core derives the qtype import method from the class name, so parse with a plain XML format object.
+                $reader = new \qformat_xml();
+                $questions = $reader->readquestions($lines);
+                $this->importerrors = $reader->importerrors;
+                return array_map(fn($question) => $this->clean_editor_fields($question), $questions);
+            }
+
+            /**
+             * Clean all editor fields of a parsed question, including nested answers, hints and subquestions.
+             *
+             * Editor fields are either arrays with text and format or a text property with a sibling "<name>format".
+             *
+             * @param array|object $data Parsed question data
+             * @return array|object The data with cleaned editor fields
+             */
+            private function clean_editor_fields(array|object $data): array|object {
+                foreach ($data as $key => $value) {
+                    if (is_array($value) && isset($value['text'], $value['format']) && is_string($value['text'])) {
+                        [$value['text'], $value['format']] = $this->clean_html($value['text'], (int) $value['format']);
+                    } else if (is_string($value) && is_object($data) && isset($data->{$key . 'format'})) {
+                        [$value, $format] = $this->clean_html($value, (int) $data->{$key . 'format'});
+                        $data->{$key . 'format'} = $format;
+                    } else if (is_array($value) || is_object($value)) {
+                        $value = $this->clean_editor_fields($value);
+                    } else {
+                        continue;
+                    }
+                    if (is_object($data)) {
+                        $data->$key = $value;
+                    } else {
+                        $data[$key] = $value;
+                    }
+                }
+                return $data;
+            }
+
+            /**
+             * Clean one formatted text.
+             *
+             * @param string $text Text in the given format
+             * @param int $format One of the FORMAT_* constants
+             * @return array Cleaned text and its resulting format
+             */
+            private function clean_html(string $text, int $format): array {
+                if ($format === FORMAT_PLAIN) {
+                    return [$text, $format];
+                }
+                if ($format === FORMAT_MARKDOWN) {
+                    // Store the cleaned rendering as HTML so it is not interpreted as Markdown again.
+                    $text = format_text($text, FORMAT_MARKDOWN, [
+                        'context' => $this->targetcontext, 'filter' => false, 'noclean' => false, 'para' => false,
+                    ]);
+                    $format = FORMAT_HTML;
+                }
+                return [clean_text($text, FORMAT_HTML), $format];
+            }
+        };
 
         // Load data into class.
         $qformat->setCategory($category);
