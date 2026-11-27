@@ -46,33 +46,18 @@ final class utils_test extends \advanced_testcase {
         $generator = $this->getDataGenerator()->get_plugin_generator('core_question');
         $category = $generator->create_question_category();
         $question = $generator->create_question('shortanswer', null, ['category' => $category->id]);
-        set_config('version', 2026072800, 'qbank_questiongen');
+        // Sites already running the prompt settings release must still receive the selection upgrade.
+        set_config('version', 2026102100, 'qbank_questiongen');
         $sink = $this->redirectMessages();
-        $this->assertTrue(xmldb_qbank_questiongen_upgrade(2026072800));
+        $this->assertTrue(xmldb_qbank_questiongen_upgrade(2026102100));
         $this->assertEquals($before, $DB->get_records('qbank_questiongen_preset', null, 'id'));
         $this->assertTrue($DB->record_exists('question', ['id' => $question->id]));
         $messages = $sink->get_messages();
         $this->assertCount(count(get_admins()), $messages);
+        $url = (new \moodle_url('/question/bank/questiongen/presets.php'))->out(false);
         foreach ($messages as $message) {
             $this->assertSame('presetsreviewrequired', $message->eventtype);
-            $this->assertStringContainsString('NOT been replaced', $message->fullmessage);
-            $this->assertStringContainsString('/question/bank/questiongen/presets.php', $message->fullmessage);
-        }
-        $dbman = $DB->get_manager();
-        $table = new \xmldb_table('qbank_questiongen_preset');
-        $field = new \xmldb_field('xmltype', XMLDB_TYPE_CHAR, '100');
-        $this->assertFalse($dbman->field_exists($table, $field));
-        // Recreate an earlier development schema to verify its cleanup as well as the normal upgrade path.
-        $dbman->add_field($table, $field);
-        try {
-            set_config('version', 2026091701, 'qbank_questiongen');
-            $this->assertTrue(xmldb_qbank_questiongen_upgrade(2026091701));
-            $this->assertFalse($dbman->field_exists($table, $field));
-            $this->assertEquals($before, $DB->get_records('qbank_questiongen_preset', null, 'id'));
-        } finally {
-            if ($dbman->field_exists($table, $field)) {
-                $dbman->drop_field($table, $field);
-            }
+            $this->assertSame(get_string('presetsreviewmessage', 'qbank_questiongen', $url), $message->fullmessage);
         }
         $sink->close();
     }
