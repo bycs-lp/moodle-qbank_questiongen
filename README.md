@@ -47,8 +47,6 @@ The **Preset selection** field defaults to **Fixed preset**. Choose **AI selecti
 
 No additional AI purpose or frontend JavaScript build is required. Before deploying version `2026112700`, stop new generation requests and finish or cancel pending questiongen tasks from older versions; old task formats are not supported. Run the standard Moodle upgrade. **Existing presets are not replaced or parsed automatically.** Site administrators receive a popup notification (email only if they enable it) linking to preset management: open and save presets without type metadata, or export a backup and manually replace obsolete entries with a tested bundle. Normal JSON import remains non-overwriting, including for identical entries without metadata: use the edit-and-save workflow or explicitly delete entries before replacing them. Already generated Moodle questions are unaffected.
 
-Implementation plan and local verification results: [docs/ki-vorlagenauswahl-plan.md](docs/ki-vorlagenauswahl-plan.md).
-
 ## Import and Export Presets
 
 Preset administrators can upload a JSON bundle on the global preset management page, export the entire catalogue, or download an individual preset using its export icon. All operations require `qbank/questiongen:manage`; imports and downloads also require a valid session key.
@@ -57,7 +55,7 @@ The portable format is `qbank_questiongen_presets`, version `1`, with a `presets
 
 Imports accept up to 100 presets and 16 MiB per JSON file; exports exceeding these limits are rejected with a notice to export individual presets. Manual editing and import share the same field validation: XML, primer and instructions at most 256 KiB each, names 255 characters and suitability descriptions 2000 characters. Every entry is validated before any database write. Unsupported types or invalid entries reject the entire bundle. Exact duplicates are skipped, including duplicates within the same file; different content with the same name creates a new preset and never overwrites an existing one. Existing invalid presets can still be exported for offline correction within the file limits, but must be corrected before reimporting.
 
-An optional [21-type preset library](docs/presets-library.json) is included, with [coverage, prerequisites and provenance](docs/presets-library.md). It is not installed automatically on other sites: importing the complete library requires its additional question type plugins. Export individual compatible presets when moving to a site with fewer plugins.
+An optional [21-type preset library](docs/presets-library.json) is included. It is not installed automatically on other sites: importing the complete library requires its additional question type plugins. Export individual compatible presets when moving to a site with fewer plugins.
 
 ## Security
 
