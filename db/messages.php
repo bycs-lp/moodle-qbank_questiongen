@@ -28,6 +28,7 @@ defined('MOODLE_INTERNAL') || die();
 $messageproviders = [
     'presetsreviewrequired' => [
         'capability' => 'moodle/site:config',
-        'defaults' => ['popup' => MESSAGE_FORCED, 'email' => MESSAGE_FORCED],
+        // One-off upgrade notice: show it in the notification popup, do not send emails unless an admin opts in.
+        'defaults' => ['popup' => MESSAGE_PERMITTED + MESSAGE_DEFAULT_ENABLED, 'email' => MESSAGE_PERMITTED],
     ],
 ];
