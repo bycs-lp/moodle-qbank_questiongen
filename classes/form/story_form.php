@@ -177,7 +177,7 @@ class story_form extends \moodleform {
             'textarea',
             'pedagogy',
             get_string('pedagogy', 'qbank_questiongen'),
-            ['rows' => 4, 'cols' => 50, 'maxlength' => 4000]
+            ['rows' => 4, 'cols' => 50, 'maxlength' => \qbank_questiongen\local\utils::MAX_PEDAGOGY_LENGTH]
         );
         $mform->setType('pedagogy', PARAM_TEXT);
         $mform->addHelpButton('pedagogy', 'pedagogy', 'qbank_questiongen');

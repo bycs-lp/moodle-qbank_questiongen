@@ -29,6 +29,12 @@ use stdClass;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class utils {
+    /** @var int Maximum number of characters of the pedagogical requirements. */
+    public const MAX_PEDAGOGY_LENGTH = 4000;
+
+    /** @var int Maximum JSON size in bytes of a stored selection snapshot (1 MiB). */
+    public const MAX_SNAPSHOT_BYTES = 1048576;
+
     /**
      * Read validated presets whose question types are currently installed.
      *
@@ -63,8 +69,8 @@ class utils {
      */
     public static function prepare_selection(stdClass $data, ?array $catalogue = null): stdClass {
         $pedagogy = trim($data->pedagogy ?? '');
-        if (\core_text::strlen($pedagogy) > 4000) {
-            throw new questiongen_exception('errortexttoolong', 'qbank_questiongen', '', 4000);
+        if (\core_text::strlen($pedagogy) > self::MAX_PEDAGOGY_LENGTH) {
+            throw new questiongen_exception('errortexttoolong', 'qbank_questiongen', '', self::MAX_PEDAGOGY_LENGTH);
         }
         $qtypes = (array) ($data->qtypes ?? []);
         $catalogue ??= self::get_preset_catalogue();
@@ -80,7 +86,7 @@ class utils {
         }
         // Freeze candidates and guidance for this batch; later administrative changes must not alter queued requests.
         $snapshot = (object) ['catalogue' => $catalogue, 'pedagogy' => $pedagogy, 'qtypes' => $qtypes];
-        if (strlen(json_encode($snapshot, JSON_THROW_ON_ERROR)) > 1048576) {
+        if (strlen(json_encode($snapshot, JSON_THROW_ON_ERROR)) > self::MAX_SNAPSHOT_BYTES) {
             throw new \invalid_parameter_exception('Preset catalogue is too large');
         }
         return $snapshot;
