@@ -44,7 +44,7 @@ function xmldb_qbank_questiongen_upgrade(int $oldversion): bool {
         upgrade_plugin_savepoint(true, 2026072800, 'qbank', 'questiongen');
     }
 
-    if ($oldversion < 2026091700) {
+    if ($oldversion < 2026112700) {
         global $DB;
         $dbman = $DB->get_manager();
         $table = new xmldb_table('qbank_questiongen_preset');
@@ -66,28 +66,9 @@ function xmldb_qbank_questiongen_upgrade(int $oldversion): bool {
         if (!$dbman->field_exists($table, $field)) {
             $dbman->add_field($table, $field);
         }
-        upgrade_plugin_savepoint(true, 2026091700, 'qbank', 'questiongen');
-    }
-
-    if ($oldversion < 2026091701) {
-        global $DB;
-        $dbman = $DB->get_manager();
-        $table = new xmldb_table('qbank_questiongen');
         $field = new xmldb_field('selectiondata', XMLDB_TYPE_TEXT);
         if (!$dbman->field_exists($table, $field)) {
             $dbman->add_field($table, $field);
-        }
-        upgrade_plugin_savepoint(true, 2026091701, 'qbank', 'questiongen');
-    }
-
-    if ($oldversion < 2026091800) {
-        global $DB;
-        $dbman = $DB->get_manager();
-        $table = new xmldb_table('qbank_questiongen_preset');
-        // Earlier development versions stored the XML spelling separately; fresh installs no longer create this field.
-        $field = new xmldb_field('xmltype');
-        if ($dbman->field_exists($table, $field)) {
-            $dbman->drop_field($table, $field);
         }
         // Register the new provider before sending; review is manual, without invoking XML/qtype code during upgrade.
         message_update_providers('qbank_questiongen');
@@ -109,7 +90,7 @@ function xmldb_qbank_questiongen_upgrade(int $oldversion): bool {
             $message->contexturlname = get_string('managepresets', 'qbank_questiongen');
             message_send($message);
         }
-        upgrade_plugin_savepoint(true, 2026091800, 'qbank', 'questiongen');
+        upgrade_plugin_savepoint(true, 2026112700, 'qbank', 'questiongen');
     }
 
     return true;
