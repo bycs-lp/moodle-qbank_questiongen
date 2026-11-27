@@ -25,6 +25,7 @@
 
 namespace qbank_questiongen\task;
 
+use qbank_questiongen\local\questiongen_exception;
 use qbank_questiongen\local\question_generator;
 use qbank_questiongen\local\utils;
 
@@ -61,6 +62,7 @@ final class generate_questions_test extends \advanced_testcase {
                 ['1', '0', '1'], [$first->qtype, $second->qtype]],
             'provider failure' => [[$first], ['Provider unavailable'], ['0', '0'], []],
             'invalid XML' => [[$first], ['<quiz/>', '<quiz/>'], ['0'], []],
+            'selection failure' => [[new questiongen_exception('errorselectionprovider', 'qbank_questiongen')], [], ['0'], []],
         ];
         foreach ($cases as $scenario => [$selections, $responses, $statuses, $types]) {
             $category = $generator->create_question_category(['contextid' => $qbank->context->id]);
@@ -84,7 +86,11 @@ final class generate_questions_test extends \advanced_testcase {
                 ->onlyMethods(['select_preset', 'generate_question'])->getMock();
             $ai->expects($this->exactly(count($selections)))->method('select_preset')
                 ->willReturnCallback(function () use (&$selections) {
-                    return array_shift($selections);
+                    $selection = array_shift($selections);
+                    if ($selection instanceof \Throwable) {
+                        throw $selection;
+                    }
+                    return $selection;
                 });
             $ai->expects($this->exactly(count($responses)))->method('generate_question')->willReturnCallback(
                 function ($record) use (&$responses, $scenario): \stdClass|string {
@@ -116,8 +122,13 @@ final class generate_questions_test extends \advanced_testcase {
             $this->assertEqualsCanonicalizing($types, array_column($actualtypes, 'qtype'), $scenario);
             $this->assertFalse($task->retry_until_success());
             $this->assertStringNotContainsString('Compare concepts', $task->get_custom_data_as_string());
-            foreach ($DB->get_records('stored_progress') as $progress) {
-                $this->assertStringNotContainsString('Provider unavailable', $progress->message ?? '');
+            // Localised AI-manager and plugin messages are meant for the user and must reach the progress bar.
+            $messages = array_column($DB->get_records('stored_progress'), 'message');
+            if ($scenario === 'provider failure') {
+                $this->assertContains('Provider unavailable', $messages);
+            }
+            if ($scenario === 'selection failure') {
+                $this->assertContains(get_string('errorselectionprovider', 'qbank_questiongen'), $messages);
             }
             if ($scenario === 'mixed') {
                 $this->assertEquals([$first->id, null, $second->id], array_column($records, 'selectedpresetid'));

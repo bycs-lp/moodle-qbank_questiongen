@@ -226,6 +226,7 @@ final class question_generator_test extends \advanced_testcase {
         $this->assertSame($catalogue[3], $generator->select_preset($data, $selection, false));
         $selection->catalogue = $catalogue;
         $this->expectException(questiongen_exception::class);
+        $this->expectExceptionMessage(get_string('errorairequest', 'qbank_questiongen', 'Quota exhausted'));
         $generator->select_preset($data, $selection, false);
     }
 
@@ -246,6 +247,8 @@ final class question_generator_test extends \advanced_testcase {
             [429, '', 'Quota exhausted', '', 'Quota exhausted'],
             [500, '', '', '', get_string('errorselectionprovider', 'qbank_questiongen')],
         ];
+        // Failures are logged for administrators; the returned message is the user-facing part.
+        $this->expectOutputRegex('/returned code 429.*returned code 500/s');
         foreach ($cases as [$code, $content, $error, $expectedcontent, $expectederror]) {
             $response = $this->createMock($responsetype);
             $response->method('get_code')->willReturn($code);

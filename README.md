@@ -66,7 +66,7 @@ An optional [21-type preset library](docs/presets-library.json) is included, wit
 - Source activities must remain accessible in the request's course. Module read capabilities are enforced and hidden book chapters require `mod/book:viewhiddenchapters`. Full lesson extraction requires `mod/lesson:manage`, because reading every page is not equivalent to following a learner's restricted lesson path.
 - Source files are read through the File API in their source module context. AI extraction uses the requesting user's identity, not the file owner's quota or permissions. Generated question files are imported by Moodle into the authorised target category context.
 - Generated XML text fields are cleaned with Moodle's HTML APIs before import. Markdown fields are converted to cleaned HTML; plain-text fields keep their format. XML structure/type validation is not treated as HTML sanitisation. These controls apply to new imports, not previously generated questions.
-- Progress messages contain fixed localised status/error text, not raw provider errors or source content.
+- Progress messages contain localised status/error text from this plugin or the AI manager, not provider debug information or source content. Full exception details are written to the task log only.
 
 ## Care ##
 Question generation, especially with substantial content, can use many tokens. Selection and generation share the AI manager's `questiongeneration` quota: normally two requests per question, or one when only one preset is allowed, plus any retries. The quota is not reserved for the whole batch; it may be exhausted after selection and before generation. Monitor token costs separately from request counts.

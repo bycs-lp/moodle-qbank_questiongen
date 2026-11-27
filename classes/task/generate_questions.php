@@ -164,7 +164,8 @@ class generate_questions extends \core\task\adhoc_task {
                         $update->success = 0;
                         $DB->update_record('qbank_questiongen', $update);
                         $this->progress->update_full(100, '');
-                        $this->progress->error(get_string('errorselectionprovider', 'qbank_questiongen'));
+                        // The AI manager returns a localised, user-facing message such as an exhausted quota.
+                        $this->progress->error($question);
                         return;
                     }
 
@@ -231,10 +232,19 @@ class generate_questions extends \core\task\adhoc_task {
                 );
             }
         } catch (\Throwable $exception) {
-            // Progress is user-facing: keep provider details and source content out of messages and task diagnostics.
             $usererrormessage = get_string('errorcreatingquestionscritical', 'qbank_questiongen');
+            if ($exception instanceof \qbank_questiongen\local\questiongen_exception) {
+                // These are localised plugin messages intended for the user; other exceptions may expose internals.
+                $usererrormessage = $exception->getMessage();
+            }
+            // The task log is only visible to administrators, so it receives the full diagnostics.
             mtrace('Exception thrown during task. Task will not be requeued. This is just for debugging purposes.');
-            mtrace('Question generation stopped: ' . get_class($exception));
+            mtrace('Exception message: ' . $exception->getMessage());
+            if ($exception instanceof \moodle_exception) {
+                mtrace('Exception debug info: ' . $exception->debuginfo);
+            }
+            mtrace('Exception stack trace:');
+            mtrace($exception->getTraceAsString());
             if ($this->progress->get_percent() === 0.0) {
                 // If no progress has been made yet, set it to 100% so it's clear that the process is done and the user can see the
                 // red color signaling an error.
