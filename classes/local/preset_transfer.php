@@ -28,6 +28,18 @@ class preset_transfer {
     /** @var int Arbitrarily chosen size limit of 16 MiB, not a Moodle requirement. */
     public const MAX_BYTES = 16 * 1024 * 1024;
 
+    /** @var int Maximum number of presets per bundle. */
+    public const MAX_PRESETS = 100;
+
+    /** @var int Maximum size in bytes of each prompt field and XML example (256 KiB). */
+    public const MAX_FIELD_BYTES = 262144;
+
+    /** @var int Maximum number of characters of a preset name. */
+    public const MAX_NAME_LENGTH = 255;
+
+    /** @var int Maximum number of characters of a suitability description. */
+    public const MAX_DESCRIPTION_LENGTH = 2000;
+
     /** @var string[] Portable preset fields. */
     private const FIELDS = ['name', 'primer', 'instructions', 'example', 'selectiondescription'];
 
@@ -52,7 +64,7 @@ class preset_transfer {
             JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
         ) . "\n";
         // Keep downloads within the same limits as uploads so an exported bundle can be reimported.
-        if (count($portable) > 100 || strlen($json) > self::MAX_BYTES) {
+        if (count($portable) > self::MAX_PRESETS || strlen($json) > self::MAX_BYTES) {
             throw new questiongen_exception('errorpresetexportsize', 'qbank_questiongen');
         }
         return $json;
@@ -76,7 +88,8 @@ class preset_transfer {
                 continue;
             }
             // Count Unicode characters for name/description; limit each prompt and XML example to 256 KiB in bytes.
-            $limit = ['name' => 255, 'selectiondescription' => 2000][$field] ?? 262144;
+            $limit = ['name' => self::MAX_NAME_LENGTH, 'selectiondescription' => self::MAX_DESCRIPTION_LENGTH][$field]
+                ?? self::MAX_FIELD_BYTES;
             $length = in_array($field, ['name', 'selectiondescription']) ? \core_text::strlen($value) : strlen($value);
             if ($length > $limit) {
                 $errors[$field] = get_string('errorpresetfieldlength', 'qbank_questiongen', $limit);
@@ -116,7 +129,7 @@ class preset_transfer {
         if (
             !($document instanceof \stdClass) || ($document->format ?? '') !== 'qbank_questiongen_presets' ||
             ($document->version ?? null) !== 1 || !is_array($document->presets ?? null) ||
-            !$document->presets || count($document->presets) > 100
+            !$document->presets || count($document->presets) > self::MAX_PRESETS
         ) {
             throw new questiongen_exception('errorpresetfile', 'qbank_questiongen');
         }

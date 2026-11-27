@@ -41,7 +41,7 @@ class xml_importer {
         require_once($CFG->dirroot . '/question/engine/bank.php');
         require_once($CFG->dirroot . '/question/format/xml/format.php');
 
-        if (strlen($xml) > 262144 || trim($xml) === '') {
+        if (strlen($xml) > preset_transfer::MAX_FIELD_BYTES || trim($xml) === '') {
             throw new \invalid_parameter_exception('Invalid question XML size');
         }
         $previous = libxml_use_internal_errors(true);
