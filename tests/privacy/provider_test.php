@@ -61,7 +61,14 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertEqualsCanonicalizing([$user->id, $other->id], $userlist->get_userids());
         $this->assertEquals([$context->id], provider::get_contexts_for_userid($user->id)->get_contextids());
         $approved = new \core_privacy\local\request\approved_contextlist($user, 'qbank_questiongen', [$context->id]);
-        provider::get_metadata(new \core_privacy\local\metadata\collection('qbank_questiongen'));
+        $metadata = provider::get_metadata(new \core_privacy\local\metadata\collection('qbank_questiongen'));
+        $tables = array_filter(
+            $metadata->get_collection(),
+            fn($item) => $item instanceof \core_privacy\local\metadata\types\database_table
+        );
+        $table = reset($tables);
+        $columns = array_diff(array_keys($DB->get_columns('qbank_questiongen')), ['id']);
+        $this->assertEqualsCanonicalizing($columns, array_keys($table->get_privacy_fields()));
         provider::export_user_data($approved);
         $export = \core_privacy\local\request\writer::with_context($context)
             ->get_data([get_string('pluginname', 'qbank_questiongen')]);
