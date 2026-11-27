@@ -29,6 +29,21 @@ require_once($CFG->libdir . '/formslib.php');
  * @license     https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class story_form extends \moodleform {
+    /** @var int constant defining the question generation mode: generate questions based on a topic. */
+    const QUESTIONGEN_MODE_TOPIC = 1;
+
+    /** @var int constant defining the question generation mode: generate questions based on content entered by the user. */
+    const QUESTIONGEN_MODE_STORY = 2;
+
+    /** @var int constant defining the question generation mode: generate questions based on course contents. */
+    const QUESTIONGEN_MODE_COURSECONTENTS = 3;
+
+    /** @var int constant defining the preset selection mode: the user chooses a fixed preset. */
+    const SELECTION_FIXED = 0;
+
+    /** @var int constant defining the preset selection mode: the AI selects a preset for each question. */
+    const SELECTION_AUTOMATIC = 1;
+
     /** @var array Validated preset catalogue for this form request. */
     private array $catalogue;
 
@@ -43,15 +58,6 @@ class story_form extends \moodleform {
     public function get_selection(): ?\stdClass {
         return $this->selection;
     }
-
-    /** @var int constant defining the question generation mode: generate questions based on a topic. */
-    const QUESTIONGEN_MODE_TOPIC = 1;
-
-    /** @var int constant defining the question generation mode: generate questions based on content entered by the user. */
-    const QUESTIONGEN_MODE_STORY = 2;
-
-    /** @var int constant defining the question generation mode: generate questions based on course contents. */
-    const QUESTIONGEN_MODE_COURSECONTENTS = 3;
 
     #[\Override]
     public function definition() {
@@ -146,11 +152,11 @@ class story_form extends \moodleform {
 
         // Preset selection.
         $mform->addElement('select', 'selectionmode', get_string('selectionmode', 'qbank_questiongen'), [
-            0 => get_string('selectionfixed', 'qbank_questiongen'),
-            1 => get_string('selectionautomatic', 'qbank_questiongen'),
+            self::SELECTION_FIXED => get_string('selectionfixed', 'qbank_questiongen'),
+            self::SELECTION_AUTOMATIC => get_string('selectionautomatic', 'qbank_questiongen'),
         ]);
         $mform->setType('selectionmode', PARAM_INT);
-        $mform->setDefault('selectionmode', 0);
+        $mform->setDefault('selectionmode', self::SELECTION_FIXED);
         $presetrecords = $DB->get_records('qbank_questiongen_preset', null, 'name, id');
         $this->catalogue = \qbank_questiongen\local\utils::get_preset_catalogue($presetrecords);
         $types = [];
@@ -166,7 +172,7 @@ class story_form extends \moodleform {
             ['multiple' => true, 'noselectionstring' => get_string('selectionalltypes', 'qbank_questiongen')]
         );
         $mform->setType('qtypes', PARAM_ALPHANUMEXT);
-        $mform->hideIf('qtypes', 'selectionmode', 'eq', 0);
+        $mform->hideIf('qtypes', 'selectionmode', 'eq', self::SELECTION_FIXED);
         $mform->addElement(
             'textarea',
             'pedagogy',
@@ -175,13 +181,13 @@ class story_form extends \moodleform {
         );
         $mform->setType('pedagogy', PARAM_TEXT);
         $mform->addHelpButton('pedagogy', 'pedagogy', 'qbank_questiongen');
-        $mform->hideIf('pedagogy', 'selectionmode', 'eq', 0);
+        $mform->hideIf('pedagogy', 'selectionmode', 'eq', self::SELECTION_FIXED);
         $presets = [];
         foreach ($presetrecords as $presetrecord) {
             $presets[$presetrecord->id] = $presetrecord->name;
         }
         $mform->addElement('select', 'preset', get_string('preset', 'qbank_questiongen'), $presets);
-        $mform->hideIf('preset', 'selectionmode', 'eq', 1);
+        $mform->hideIf('preset', 'selectionmode', 'eq', self::SELECTION_AUTOMATIC);
 
         if (has_capability('qbank/questiongen:manage', \context_system::instance())) {
             $mform->addElement(
@@ -194,7 +200,7 @@ class story_form extends \moodleform {
 
         // Edit preset.
         $mform->addElement('checkbox', 'editpreset', get_string('editpreset', 'qbank_questiongen'));
-        $mform->hideIf('editpreset', 'selectionmode', 'eq', 1);
+        $mform->hideIf('editpreset', 'selectionmode', 'eq', self::SELECTION_AUTOMATIC);
 
         // Create elements for all presets.
         foreach ($presetrecords as $presetrecord) {
@@ -212,7 +218,7 @@ class story_form extends \moodleform {
             $mform->addHelpButton('primer' . $id, 'primer', 'qbank_questiongen');
             $mform->hideIf('primer' . $id, 'editpreset');
             $mform->hideIf('primer' . $id, 'preset', 'neq', "$id");
-            $mform->hideIf('primer' . $id, 'selectionmode', 'eq', 1);
+            $mform->hideIf('primer' . $id, 'selectionmode', 'eq', self::SELECTION_AUTOMATIC);
 
             // Instructions.
             $mform->addElement(
@@ -226,7 +232,7 @@ class story_form extends \moodleform {
             $mform->addHelpButton('instructions' . $id, 'instructions', 'qbank_questiongen');
             $mform->hideIf('instructions' . $id, 'editpreset');
             $mform->hideIf('instructions' . $id, 'preset', 'neq', "$id");
-            $mform->hideIf('instructions' . $id, 'selectionmode', 'eq', 1);
+            $mform->hideIf('instructions' . $id, 'selectionmode', 'eq', self::SELECTION_AUTOMATIC);
 
             // Example.
             $mform->addElement(
@@ -240,7 +246,7 @@ class story_form extends \moodleform {
             $mform->addHelpButton('example' . $id, 'example', 'qbank_questiongen');
             $mform->hideIf('example' . $id, 'editpreset');
             $mform->hideIf('example' . $id, 'preset', 'neq', "$id");
-            $mform->hideIf('example' . $id, 'selectionmode', 'eq', 1);
+            $mform->hideIf('example' . $id, 'selectionmode', 'eq', self::SELECTION_AUTOMATIC);
         }
 
         $mform->addElement(
@@ -272,9 +278,10 @@ class story_form extends \moodleform {
     public function validation($data, $files) {
         global $DB;
         $errors = [];
-        if (!in_array((int) ($data['selectionmode'] ?? 0), [0, 1], true)) {
+        $selectionmode = (int) ($data['selectionmode'] ?? self::SELECTION_FIXED);
+        if (!in_array($selectionmode, [self::SELECTION_FIXED, self::SELECTION_AUTOMATIC], true)) {
             $errors['selectionmode'] = get_string('invaliddata', 'error');
-        } else if (!empty($data['selectionmode'])) {
+        } else if ($selectionmode === self::SELECTION_AUTOMATIC) {
             try {
                 // Autocomplete drops unknown options on export; inspect raw values so stale restrictions do not become "all".
                 $submitted = (array) $this->_form->getSubmitValue('qtypes');

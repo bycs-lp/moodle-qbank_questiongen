@@ -106,7 +106,7 @@ class generate_questions extends \core\task\adhoc_task {
                 }
                 $questiongenerator = $this->get_generator($customdata->contextid);
                 $expectedtype = null;
-                if (!empty($dbrecord->selectionmode)) {
+                if ((int) $dbrecord->selectionmode === \qbank_questiongen\form\story_form::SELECTION_AUTOMATIC) {
                     if (empty($selection)) {
                         throw new \qbank_questiongen\local\questiongen_exception('errorselectioncatalogue', 'qbank_questiongen');
                     }
