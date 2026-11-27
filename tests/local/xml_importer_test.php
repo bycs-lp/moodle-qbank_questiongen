@@ -31,7 +31,6 @@ use stdClass;
  */
 #[\PHPUnit\Framework\Attributes\CoversClass(xml_importer::class)]
 #[\PHPUnit\Framework\Attributes\Group('baseline')]
-#[\PHPUnit\Framework\Attributes\CoversClass(\qformat_xml::class)]
 final class xml_importer_test extends \advanced_testcase {
     /**
      * Round-trip release presets, the extended library and Moodle XML aliases.
@@ -219,7 +218,7 @@ final class xml_importer_test extends \advanced_testcase {
             $this->assertTrue(xml_importer::parse_questions($category->id, $response, false));
             $record = $DB->get_record('question', ['id' => $DB->get_field_sql('SELECT MAX(id) FROM {question}')]);
             $htmlfields = [$record->questiontext, $record->generalfeedback,
-                ...$DB->get_fieldset_select('question_answers', 'feedback', 'question = ?', [$record->id])];
+                ...$DB->get_fieldset_select('question_answers', 'feedback', 'question = :question', ['question' => $record->id])];
             foreach ($htmlfields as $html) {
                 $this->assertStringContainsString('<strong>content</strong>', $html);
                 $this->assertStringNotContainsString('onerror', $html);

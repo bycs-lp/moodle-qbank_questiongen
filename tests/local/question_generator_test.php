@@ -231,7 +231,7 @@ final class question_generator_test extends \advanced_testcase {
     }
 
     /**
-        * Verify the public manager contract without depending on its internal configuration classes.
+     * Verify the public manager contract without depending on its internal configuration classes.
      */
     #[\PHPUnit\Framework\Attributes\Group('baseline')]
     public function test_selection_response_transport(): void {
