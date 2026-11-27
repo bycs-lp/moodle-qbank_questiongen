@@ -38,14 +38,23 @@ class provider implements core_userlist_provider, metadata_provider, request_pro
     public static function get_metadata(collection $collection): collection {
         $fields = [];
         foreach (
-            ['userid', 'category', 'story', 'primer', 'instructions', 'example', 'llmresponse',
-            'selectionmode', 'selectedpresetid', 'selectiondata', 'success', 'tries', 'timecreated', 'timemodified'] as $field
+            ['aiidentifier', 'category', 'example', 'instructions', 'llmresponse', 'mode', 'numoftries', 'primer',
+            'selectedpresetid', 'selectiondata', 'selectionmode', 'story', 'success', 'timecreated', 'timemodified', 'tries',
+            'uniqid', 'userid'] as $field
         ) {
-            $fields[$field] = 'privacy:requestdata';
+            $fields[$field] = 'privacy:metadata:qbank_questiongen:' . $field;
         }
-        $collection->add_database_table('qbank_questiongen', $fields, 'privacy:requestdata');
-        $collection->add_subsystem_link('core', ['task_adhoc' => 'privacy:taskdata'], 'privacy:taskdata');
-        $collection->add_plugintype_link('local_ai_manager', [], 'privacy:aimanager');
+        $collection->add_database_table('qbank_questiongen', $fields, 'privacy:metadata:qbank_questiongen');
+        // Pending generation tasks are exported and deleted by this provider, so describe the stored task fields.
+        $collection->add_database_table('task_adhoc', [
+            'userid' => 'privacy:metadata:core_task:userid',
+            'customdata' => 'privacy:metadata:core_task:customdata',
+        ], 'privacy:metadata:core_task');
+        // Requests are sent through local_ai_manager, which records them under its own privacy provider.
+        $collection->add_external_location_link('aiprovider', [
+            'prompt' => 'privacy:metadata:aiprovider:prompt',
+            'content' => 'privacy:metadata:aiprovider:content',
+        ], 'privacy:metadata:aiprovider');
         return $collection;
     }
 
