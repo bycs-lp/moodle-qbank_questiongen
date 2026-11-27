@@ -15,9 +15,9 @@
     along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 }}
 {{!
-    @template qbank_questiongen/loading
+    @template qbank_questiongen/presets
 
-    Template which defines the data shown when question are ready.
+    Template which lists the global presets with their selection status and export links.
 
     Classes required for JS:
     * none
@@ -27,10 +27,14 @@
 
     Example context (json):
     {
+        "exporturl": "https://example.com/question/bank/questiongen/presets.php?export=1&sesskey=abc",
         "presets": [
             {
                 "id": 5,
                 "name": "Example preset multiple choice",
+                "selectionstatus": "Multiple choice",
+                "selectiondescription": "Recall of facts",
+                "exporturl": "https://example.com/question/bank/questiongen/presets.php?export=1&id=5&sesskey=abc",
                 "primer": "You are a helpful assistant",
                 "instructions": "Create a multiple choice question...",
                 "example": "&lt;?xml version=..."
@@ -38,6 +42,9 @@
             {
                 "id": 8,
                 "name": "Example preset match",
+                "selectionstatus": "Not available for automatic selection: check the XML example.",
+                "selectiondescription": "",
+                "exporturl": "https://example.com/question/bank/questiongen/presets.php?export=1&id=8&sesskey=abc",
                 "primer": "You are a helpful assistant",
                 "instructions": "Create a match question...",
                 "example": "&lt;?xml version=..."

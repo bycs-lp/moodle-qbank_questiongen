@@ -33,7 +33,6 @@ $url = new moodle_url('/question/bank/questiongen/presets.php');
 $PAGE->set_url($url);
 $PAGE->set_context(context_system::instance());
 $PAGE->set_heading(get_string('managepresets', 'qbank_questiongen'));
-$PAGE->requires->css(new moodle_url('/question/bank/questiongen/styles.css'));
 
 require_capability('qbank/questiongen:manage', context_system::instance());
 
@@ -59,7 +58,6 @@ if ($export) {
 $importform = new \qbank_questiongen\form\import_presets_form($url);
 $importerror = '';
 if ($importform->get_data()) {
-    require_sesskey();
     try {
         // Read the current user's uploaded draft through Moodle's form API, not a supplied filesystem path.
         $result = \qbank_questiongen\local\preset_transfer::import((string) $importform->get_file_content('presetfile'));
