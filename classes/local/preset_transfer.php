@@ -40,6 +40,9 @@ class preset_transfer {
     /** @var int Maximum number of characters of a suitability description. */
     public const MAX_DESCRIPTION_LENGTH = 2000;
 
+    /** @var int Seconds to wait for a concurrent preset import to finish. */
+    private const LOCK_TIMEOUT = 10;
+
     /** @var string[] Portable preset fields. */
     private const FIELDS = ['name', 'primer', 'instructions', 'example', 'selectiondescription'];
 
@@ -158,27 +161,54 @@ class preset_transfer {
         global $DB;
         // Validate the whole bundle before writing; a later database failure rolls back all inserts in this import.
         $records = self::decode($json);
-        $transaction = $DB->start_delegated_transaction();
-        $fingerprints = [];
-        // Compare portable content rather than names: a changed preset with the same name is a separate entry.
-        foreach ($DB->get_records('qbank_questiongen_preset') as $preset) {
-            $fingerprints[hash('sha256', self::encode([$preset]))] = true;
+        // Serialise imports: concurrent requests would otherwise both miss each other's fingerprints and insert duplicates.
+        $lock = \core\lock\lock_config::get_lock_factory('qbank_questiongen')->get_lock('presetimport', self::LOCK_TIMEOUT);
+        if (!$lock) {
+            throw new questiongen_exception('errorpresetimportlocked', 'qbank_questiongen');
         }
-        $result = (object) ['imported' => 0, 'skipped' => 0];
-        foreach ($records as $record) {
-            $fingerprint = hash('sha256', self::encode([$record]));
-            if (isset($fingerprints[$fingerprint])) {
-                $result->skipped++;
-                continue;
+        try {
+            $existing = $DB->get_records('qbank_questiongen_preset');
+            $fingerprints = [];
+            // Compare portable content rather than names: a changed preset with the same name is a separate entry.
+            foreach ($existing as $preset) {
+                $fingerprints[hash('sha256', self::encode([$preset]))] = true;
             }
-            $record->timecreated = \core\di::get(\core\clock::class)->time();
-            $record->timemodified = $record->timecreated;
-            $DB->insert_record('qbank_questiongen_preset', $record);
-            // Also recognise duplicates appearing later in this same upload.
-            $fingerprints[$fingerprint] = true;
-            $result->imported++;
+            $result = (object) ['imported' => 0, 'skipped' => 0];
+            $new = [];
+            foreach ($records as $record) {
+                $fingerprint = hash('sha256', self::encode([$record]));
+                if (isset($fingerprints[$fingerprint])) {
+                    $result->skipped++;
+                    continue;
+                }
+                // Also recognise duplicates appearing later in this same upload.
+                $fingerprints[$fingerprint] = true;
+                $new[] = $record;
+            }
+            // Measure the catalogue as it would be after the import; new presets use temporary negative keys.
+            $catalogue = $existing;
+            foreach ($new as $index => $record) {
+                $catalogue[-1 - $index] = (object) (['id' => -1 - $index] + (array) $record);
+            }
+            if (!utils::catalogue_fits($catalogue)) {
+                throw new questiongen_exception(
+                    'errorpresetcataloguesize',
+                    'qbank_questiongen',
+                    '',
+                    display_size(utils::MAX_CATALOGUE_BYTES)
+                );
+            }
+            $transaction = $DB->start_delegated_transaction();
+            foreach ($new as $record) {
+                $record->timecreated = \core\di::get(\core\clock::class)->time();
+                $record->timemodified = $record->timecreated;
+                $DB->insert_record('qbank_questiongen_preset', $record);
+                $result->imported++;
+            }
+            $transaction->allow_commit();
+        } finally {
+            $lock->release();
         }
-        $transaction->allow_commit();
         return $result;
     }
 }

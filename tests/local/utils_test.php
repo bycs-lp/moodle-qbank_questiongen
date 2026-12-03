@@ -59,6 +59,13 @@ final class utils_test extends \advanced_testcase {
             $this->assertSame('presetsreviewrequired', $message->eventtype);
             $this->assertSame(get_string('presetsreviewmessage', 'qbank_questiongen', $url), $message->fullmessage);
         }
+        $this->assertFalse(get_config('qbank_questiongen', 'presetsreviewnotified'));
+        // A rerun after an aborted upgrade skips administrators who were already notified.
+        $sink->clear();
+        set_config('version', 2026102100, 'qbank_questiongen');
+        set_config('presetsreviewnotified', implode(',', array_keys(get_admins())), 'qbank_questiongen');
+        $this->assertTrue(xmldb_qbank_questiongen_upgrade(2026102100));
+        $this->assertSame(0, $sink->count());
         $sink->close();
     }
 
@@ -101,6 +108,22 @@ final class utils_test extends \advanced_testcase {
         $this->assertSame(1, $result->imported);
         $this->assertSame(1, $result->skipped);
         $this->assertSame(2, $DB->count_records('qbank_questiongen_preset', ['name' => $modified->name]));
+        // An import exceeding the catalogue limit of automatic selection is rolled back as a whole.
+        $count = $DB->count_records('qbank_questiongen_preset');
+        $large = [];
+        foreach (range(1, 4) as $i) {
+            $large[$i] = clone $modified;
+            $large[$i]->primer = str_repeat((string) $i, 250000);
+        }
+        try {
+            preset_transfer::import(preset_transfer::encode($large));
+            $this->fail('Oversized catalogue accepted');
+        } catch (questiongen_exception $exception) {
+            $this->assertSame('errorpresetcataloguesize', $exception->errorcode);
+        }
+        $this->assertSame($count, $DB->count_records('qbank_questiongen_preset'));
+        // The import lock is released after a failure.
+        $this->assertSame(1, preset_transfer::import(preset_transfer::encode([$large[1]]))->imported);
         $document = json_decode($json);
         $invalid = ['not json', '[]', '{}', str_repeat(' ', preset_transfer::MAX_BYTES + 1)];
         $document->version = 2;

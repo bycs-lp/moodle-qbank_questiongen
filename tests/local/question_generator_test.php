@@ -509,6 +509,35 @@ final class question_generator_test extends \advanced_testcase {
     }
 
     /**
+     * Only the most recent existing questions are sent as context.
+     */
+    public function test_existing_questions_limit(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('provider', 'local_ai_manager', 'qbank_questiongen');
+        $course = $this->getDataGenerator()->create_course();
+        $bank = question_bank_helper::create_default_open_instance($course, 'limit');
+        $generator = $this->getDataGenerator()->get_plugin_generator('core_question');
+        $category = $generator->create_question_category(['contextid' => $bank->context->id]);
+        for ($i = 0; $i <= question_generator::MAX_EXISTING_QUESTIONS; $i++) {
+            $generator->create_question('shortanswer', null, ['category' => $category->id, 'name' => sprintf('Existing %03d', $i)]);
+        }
+        $request = '';
+        $questiongenerator = $this->getMockBuilder(question_generator::class)
+            ->setConstructorArgs([$bank->context->id])->onlyMethods(['retrieve_llm_response'])->getMock();
+        $questiongenerator->method('retrieve_llm_response')->willReturnCallback(function ($messages) use (&$request) {
+            $request = json_encode($messages);
+            return ['generatedquestiontext' => '', 'errormessage' => ''];
+        });
+        $data = (object) ['category' => $category->id, 'mode' => story_form::QUESTIONGEN_MODE_TOPIC,
+            'story' => 'A topic', 'primer' => '', 'instructions' => '', 'example' => ''];
+        $questiongenerator->generate_question($data, true);
+        $this->assertStringNotContainsString('Existing 000', $request);
+        $this->assertStringContainsString('Existing 001', $request);
+        $this->assertStringContainsString(sprintf('Existing %03d', question_generator::MAX_EXISTING_QUESTIONS), $request);
+    }
+
+    /**
      * Tests the extracting of content from course modules.
      *
      * @covers \qbank_questiongen\local\question_generator::extract_content_from_cm

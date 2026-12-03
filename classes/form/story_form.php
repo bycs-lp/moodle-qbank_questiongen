@@ -293,7 +293,9 @@ class story_form extends \moodleform {
                 // Reuse this request's catalogue and retain the validated snapshot for the controller.
                 $this->selection = \qbank_questiongen\local\utils::prepare_selection((object) $data, $this->catalogue);
             } catch (\qbank_questiongen\local\questiongen_exception $exception) {
-                $errors['pedagogy'] = $exception->getMessage();
+                // Only the size error concerns the permitted presets; all other errors concern the pedagogical text.
+                $field = $exception->errorcode === 'errorselectioncataloguesize' ? 'qtypes' : 'pedagogy';
+                $errors[$field] = $exception->getMessage();
             } catch (\invalid_parameter_exception $exception) {
                 $errors['qtypes'] = get_string('errorselectioncatalogue', 'qbank_questiongen');
             }

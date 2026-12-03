@@ -19,7 +19,6 @@ namespace qbank_questiongen\local;
 use cm_info;
 use lesson;
 use qbank_questiongen\form\story_form;
-use question_bank;
 use stdClass;
 
 /**
@@ -33,6 +32,9 @@ use stdClass;
 class question_generator {
     /** @var string[] Text mimetypes that can be read directly from file contents. */
     const TEXT_MIMETYPES = ['text/plain', 'text/html', 'text/csv'];
+
+    /** @var int Maximum number of most recent existing questions sent as context to the AI. */
+    public const MAX_EXISTING_QUESTIONS = 100;
 
     /**
      * Creates an instance of the question_generator.
@@ -311,26 +313,46 @@ EOT;
     }
 
     /**
-     * Return only existing questions the current user may view.
+     * Return the most recent existing questions the current user may view.
      *
      * @param int $categoryid Question category
      * @return array Question titles and plain text
      */
     private function get_existing_questions(int $categoryid): array {
-        global $CFG, $DB;
-        require_once($CFG->libdir . '/questionlib.php');
+        global $DB, $USER;
         $contextid = $DB->get_field('question_categories', 'contextid', ['id' => $categoryid], MUST_EXIST);
-        // Query afresh for each request so previously generated questions in this batch can help avoid duplicates.
-        $ids = question_bank::get_finder()->get_questions_from_categories([$categoryid], null);
-        $questions = [];
-        if ($ids) {
-            foreach ($DB->get_records_list('question', 'id', $ids, '', 'id,name,questiontext,createdby') as $question) {
-                $question->contextid = $contextid;
-                // The finder does not check permissions; viewmine additionally depends on the question's creator.
-                if (question_has_capability_on($question, 'view')) {
-                    $questions[] = ['title' => $question->name, 'question_text' => strip_tags($question->questiontext)];
-                }
+        $context = \context::instance_by_id($contextid);
+        $params = [
+            'categoryid' => $categoryid,
+            'readystatus' => \core_question\local\bank\question_version_status::QUESTION_STATUS_READY,
+            'readystatusqv' => \core_question\local\bank\question_version_status::QUESTION_STATUS_READY,
+        ];
+        // Same rule as question_has_capability_on(): viewall shows every question, viewmine only the user's own ones.
+        $ownercondition = '';
+        if (!has_capability('moodle/question:viewall', $context)) {
+            if (!has_capability('moodle/question:viewmine', $context)) {
+                return [];
             }
+            $ownercondition = 'AND q.createdby = :userid';
+            $params['userid'] = $USER->id;
+        }
+        // Query afresh for each request so previously generated questions in this batch can help avoid duplicates.
+        $sql = "SELECT q.id, q.name, q.questiontext
+                  FROM {question} q
+                  JOIN {question_versions} qv ON qv.questionid = q.id
+             LEFT JOIN {question_versions} qv2 ON qv2.questionbankentryid = qv.questionbankentryid
+                                              AND qv2.version > qv.version
+                                              AND qv2.status = :readystatusqv
+                  JOIN {question_bank_entries} qbe ON qbe.id = qv.questionbankentryid
+                 WHERE qbe.questioncategoryid = :categoryid
+                       AND q.parent = 0
+                       AND qv.status = :readystatus
+                       AND qv2.questionbankentryid IS NULL
+                       {$ownercondition}
+              ORDER BY q.id DESC";
+        $questions = [];
+        foreach ($DB->get_records_sql($sql, $params, 0, self::MAX_EXISTING_QUESTIONS) as $question) {
+            $questions[] = ['title' => $question->name, 'question_text' => strip_tags($question->questiontext)];
         }
         return $questions;
     }

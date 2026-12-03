@@ -35,6 +35,9 @@ class utils {
     /** @var int Maximum JSON size in bytes of a stored selection snapshot (1 MiB). */
     public const MAX_SNAPSHOT_BYTES = 1048576;
 
+    /** @var int Maximum JSON size in bytes of the whole catalogue; the rest of the snapshot is reserved for the user's input. */
+    public const MAX_CATALOGUE_BYTES = self::MAX_SNAPSHOT_BYTES - 65536;
+
     /**
      * Read validated presets whose question types are currently installed.
      *
@@ -58,6 +61,19 @@ class utils {
             $catalogue[$preset->id] = $preset;
         }
         return $catalogue;
+    }
+
+    /**
+     * Check whether the catalogue of all presets fits into an automatic selection snapshot.
+     *
+     * Enforced whenever presets are saved, so automatic selection is possible even without a type filter.
+     *
+     * @param array|null $presets Preset records indexed by ID; all stored presets if null
+     * @return bool True if the catalogue does not exceed MAX_CATALOGUE_BYTES
+     */
+    public static function catalogue_fits(?array $presets = null): bool {
+        $catalogue = self::get_preset_catalogue($presets);
+        return strlen(json_encode($catalogue, JSON_THROW_ON_ERROR)) <= self::MAX_CATALOGUE_BYTES;
     }
 
     /**
@@ -87,7 +103,7 @@ class utils {
         // Freeze candidates and guidance for this batch; later administrative changes must not alter queued requests.
         $snapshot = (object) ['catalogue' => $catalogue, 'pedagogy' => $pedagogy, 'qtypes' => $qtypes];
         if (strlen(json_encode($snapshot, JSON_THROW_ON_ERROR)) > self::MAX_SNAPSHOT_BYTES) {
-            throw new \invalid_parameter_exception('Preset catalogue is too large');
+            throw new questiongen_exception('errorselectioncataloguesize', 'qbank_questiongen');
         }
         return $snapshot;
     }

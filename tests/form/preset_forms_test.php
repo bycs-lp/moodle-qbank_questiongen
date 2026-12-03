@@ -81,6 +81,7 @@ final class preset_forms_test extends \advanced_testcase {
      * Manual editing applies the same limits as JSON import and returns derived metadata.
      */
     public function test_edit_preset_validation(): void {
+        global $DB;
         $this->resetAfterTest();
         $this->setAdminUser();
         $preset = json_decode(file_get_contents(__DIR__ . '/../../db/initial_presets.json'))[0];
@@ -95,5 +96,25 @@ final class preset_forms_test extends \advanced_testcase {
         $this->assertFalse((bool) $form->get_data());
         $errors = \qbank_questiongen\local\preset_transfer::validate_preset($preset);
         $this->assertEqualsCanonicalizing(['name', 'primer'], array_keys($errors));
+        // Saving must keep the whole catalogue within the limit of automatic selection.
+        $existing = $DB->get_record('qbank_questiongen_preset', ['qtype' => 'multichoice'], '*', IGNORE_MULTIPLE);
+        foreach (range(1, 3) as $i) {
+            $large = clone $existing;
+            unset($large->id);
+            $large->primer = str_repeat((string) $i, 250000);
+            $DB->insert_record('qbank_questiongen_preset', $large);
+        }
+        $preset = json_decode(file_get_contents(__DIR__ . '/../../db/initial_presets.json'))[0];
+        $preset->primer = str_repeat('4', 250000);
+        edit_preset_form::mock_submit((array) $preset);
+        $form = new edit_preset_form(null, []);
+        $this->assertFalse((bool) $form->get_data());
+        $this->assertStringContainsString(get_string('errorpresetcataloguesize', 'qbank_questiongen',
+            display_size(\qbank_questiongen\local\utils::MAX_CATALOGUE_BYTES)), $form->render());
+        // Editing a preset is still possible as long as the resulting catalogue fits.
+        $preset->primer = 'Short';
+        edit_preset_form::mock_submit((array) $preset);
+        $form = new edit_preset_form(null, ['id' => $existing->id]);
+        $this->assertNotFalse($form->get_data());
     }
 }

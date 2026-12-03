@@ -45,7 +45,7 @@ function xmldb_qbank_questiongen_upgrade(int $oldversion): bool {
     }
 
     if ($oldversion < 2026112700) {
-        global $DB;
+        global $DB, $OUTPUT;
         $dbman = $DB->get_manager();
         $table = new xmldb_table('qbank_questiongen_preset');
         // Leave existing presets untouched; qtype is populated when an administrator reviews and saves each preset.
@@ -73,7 +73,13 @@ function xmldb_qbank_questiongen_upgrade(int $oldversion): bool {
         // Register the new provider before sending; review is manual, without invoking XML/qtype code during upgrade.
         message_update_providers('qbank_questiongen');
         $url = new moodle_url('/question/bank/questiongen/presets.php');
+        // Remember delivered recipients, so a rerun after an aborted upgrade does not notify them twice.
+        $notified = array_filter(explode(',', (string) get_config('qbank_questiongen', 'presetsreviewnotified')));
+        $undelivered = false;
         foreach (get_admins() as $admin) {
+            if (in_array($admin->id, $notified)) {
+                continue;
+            }
             $message = new \core\message\message();
             $message->component = 'qbank_questiongen';
             $message->name = 'presetsreviewrequired';
@@ -88,9 +94,19 @@ function xmldb_qbank_questiongen_upgrade(int $oldversion): bool {
             $message->notification = 1;
             $message->contexturl = $url->out(false);
             $message->contexturlname = get_string('managepresets', 'qbank_questiongen');
-            message_send($message);
+            if (message_send($message)) {
+                $notified[] = $admin->id;
+                set_config('presetsreviewnotified', implode(',', $notified), 'qbank_questiongen');
+            } else {
+                $undelivered = true;
+            }
+        }
+        if ($undelivered) {
+            // Delivery can fail, e.g. if the message provider is disabled; show the notice in the upgrade output instead.
+            echo $OUTPUT->notification(get_string('presetsreviewmessage', 'qbank_questiongen', $url->out(false)), 'warning');
         }
         upgrade_plugin_savepoint(true, 2026112700, 'qbank', 'questiongen');
+        unset_config('presetsreviewnotified', 'qbank_questiongen');
     }
 
     return true;
