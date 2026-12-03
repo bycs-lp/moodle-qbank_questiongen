@@ -98,8 +98,17 @@ final class xml_importer_test extends \advanced_testcase {
         $this->setAdminUser();
         $filecount = $DB->count_records('files');
         $questioncount = $DB->count_records('question');
+        $png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+        $essay = fn(string $name, string $content) => '<quiz><question type="essay"><name><text>Essay</text></name>'
+            . '<questiontext format="html"><text>Describe</text><file name="' . $name . '" encoding="base64">'
+            . base64_encode($content) . '</file></questiontext></question></quiz>';
+        // Embedded files are served from question file areas, so only raster images matching their file names pass.
+        $this->assertSame('essay', xml_importer::validate_question($essay('image.png', base64_decode($png)))->qtype);
         foreach (
             [
+            $essay('image.svg', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+            $essay('image.png', '<html><script>alert(1)</script></html>'),
+            $essay('page.html', base64_decode($png)),
             '',
             '<quiz/>',
             '<quiz><question type="category"/></quiz>',

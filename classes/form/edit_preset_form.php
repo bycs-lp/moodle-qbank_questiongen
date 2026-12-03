@@ -80,11 +80,27 @@ class edit_preset_form extends \moodleform {
 
     #[\Override]
     public function validation($data, $files): array {
+        global $DB;
         // Keep only editable fields and use the same limits and XML rules as JSON import.
         $this->validatedpreset = new \stdClass();
         foreach (['name', 'primer', 'instructions', 'example', 'selectiondescription'] as $field) {
             $this->validatedpreset->$field = trim($data[$field] ?? '');
         }
-        return \qbank_questiongen\local\preset_transfer::validate_preset($this->validatedpreset);
+        $errors = \qbank_questiongen\local\preset_transfer::validate_preset($this->validatedpreset);
+        if (!$errors) {
+            // Measure the catalogue as it would be after saving; a new preset uses the otherwise unused key 0.
+            $presets = $DB->get_records('qbank_questiongen_preset');
+            $candidate = clone $this->validatedpreset;
+            $candidate->id = (int) ($this->_customdata['id'] ?? 0);
+            $presets[$candidate->id] = $candidate;
+            if (!\qbank_questiongen\local\utils::catalogue_fits($presets)) {
+                $errors['example'] = get_string(
+                    'errorpresetcataloguesize',
+                    'qbank_questiongen',
+                    display_size(\qbank_questiongen\local\utils::MAX_CATALOGUE_BYTES)
+                );
+            }
+        }
+        return $errors;
     }
 }

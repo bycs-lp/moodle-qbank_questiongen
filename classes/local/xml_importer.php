@@ -28,6 +28,9 @@ use stdClass;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class xml_importer {
+    /** @var string[] MIME types accepted for embedded files; question file areas can serve them inline. */
+    private const ALLOWED_FILE_TYPES = ['image/gif', 'image/jpeg', 'image/png', 'image/webp'];
+
     /**
      * Resolve a single question without writing to the question bank.
      * Embedded files are excluded from type detection to avoid creating draft files.
@@ -75,7 +78,9 @@ class xml_importer {
             }
             // Remove embedded files from this parser copy only; snapshot the live node list before removing its nodes.
             foreach (iterator_to_array($document->getElementsByTagName('file')) as $file) {
-                if ($file->getAttribute('encoding') !== 'base64' || base64_decode($file->textContent, true) === false) {
+                $content = $file->getAttribute('encoding') === 'base64' ? base64_decode($file->textContent, true) : false;
+                // The import stores these files unchanged, so only raster images matching name and content are accepted.
+                if ($content === false || !self::is_allowed_file($file->getAttribute('name'), $content)) {
                     throw new \invalid_parameter_exception('Invalid embedded file');
                 }
                 $file->parentNode->removeChild($file);
@@ -102,6 +107,18 @@ class xml_importer {
             libxml_clear_errors();
             libxml_use_internal_errors($previous);
         }
+    }
+
+    /**
+     * Check that an embedded file is an allowed image whose content matches its file name.
+     *
+     * @param string $filename File name from the XML
+     * @param string $content Decoded file content
+     * @return bool True if the file may be imported
+     */
+    private static function is_allowed_file(string $filename, string $content): bool {
+        $mimetype = (new \finfo(FILEINFO_MIME_TYPE))->buffer($content);
+        return in_array($mimetype, self::ALLOWED_FILE_TYPES, true) && mimeinfo('type', $filename) === $mimetype;
     }
 
     /**
@@ -233,27 +250,18 @@ class xml_importer {
         $qformat->setFilename($importfile);
         $qformat->setRealfilename($realfilename);
         $qformat->setStoponerror(true);
-        // Do not copy question contents into the background task log through the importer's progress output.
         $qformat->set_display_progress(false);
 
-        // Do anything before that we need to.
-        if (!$qformat->importpreprocess()) {
-            mtrace('Error(s) during importpreprocess: ');
-            mtrace($qformat->importerrors);
-            return false;
+        // Core importers also print error notices containing generated content such as question names;
+        // keep all of it out of the background task log.
+        ob_start();
+        try {
+            $imported = $qformat->importpreprocess() && $qformat->importprocess() && $qformat->importpostprocess();
+        } finally {
+            ob_end_clean();
         }
-
-        // Process the uploaded file.
-        if (!$qformat->importprocess()) {
-            mtrace('Error(s) during importprocess: ');
-            mtrace($qformat->importerrors);
-            return false;
-        }
-
-        // In case anything needs to be done after.
-        if (!$qformat->importpostprocess()) {
-            mtrace('Error(s) during importpostprocess: ');
-            mtrace($qformat->importerrors);
+        if (!$imported) {
+            mtrace('[qbank_questiongen] The generated question could not be imported.');
             return false;
         }
 
