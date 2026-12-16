@@ -16,6 +16,9 @@
 
 namespace qbank_questiongen\form;
 
+use local_ai_content\form\source_selector_element;
+use local_ai_content\selection_mode;
+
 defined('MOODLE_INTERNAL') || die();
 require_once($CFG->libdir . '/formslib.php');
 
@@ -115,17 +118,17 @@ class story_form extends \moodleform {
         $mform->addHelpButton('story', 'story', 'qbank_questiongen');
         $mform->hideIf('story', 'mode', 'neq', self::QUESTIONGEN_MODE_STORY);
 
-        // Course contents: the sources selected for the question bank, saved for its context by the source selector.
+        // Course contents: the sources selected for the question bank, saved for its context when the form is processed.
+        source_selector_element::register();
         $mform->addElement(
-            'static',
+            source_selector_element::TYPE,
             'sourceselector',
             get_string('sourceselector', 'qbank_questiongen'),
-            $OUTPUT->render_from_template('local_ai_content/source_selector', [
-                'contextid' => $this->get_qbank_context()->id,
+            [
+                'context' => $this->get_qbank_context(),
                 // Questions are generated from the whole content, not from passages matching a question.
-                'defaultmode' => 'full',
-                'inline' => true,
-            ])
+                'defaultmode' => selection_mode::FULL,
+            ]
         );
         $mform->hideIf('sourceselector', 'mode', 'neq', self::QUESTIONGEN_MODE_COURSECONTENTS);
         $mform->addHelpButton('sourceselector', 'sourceselector', 'qbank_questiongen');
@@ -228,12 +231,7 @@ class story_form extends \moodleform {
         if (intval($data['mode']) === self::QUESTIONGEN_MODE_STORY && empty(trim($data['story']))) {
             $errors['story'] = get_string('errorstoryempty', 'qbank_questiongen');
         }
-        if (
-            intval($data['mode']) === self::QUESTIONGEN_MODE_COURSECONTENTS
-            && \core\di::get(\local_ai_content\context_sources::class)
-                ->get_selection($this->get_qbank_context())
-                ->is_empty()
-        ) {
+        if (intval($data['mode']) === self::QUESTIONGEN_MODE_COURSECONTENTS && $data['sourceselector']->is_empty()) {
             $errors['sourceselector'] = get_string('errornosourcesselected', 'qbank_questiongen');
         }
         return $errors;

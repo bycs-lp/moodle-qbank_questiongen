@@ -101,17 +101,18 @@ if ($mform->is_cancelled() && empty($disablederrormessage)) {
         $courseid = required_param('courseid', PARAM_INT);
     }
 
-    $questiongenids = \qbank_questiongen\local\utils::store_questiongen_data($data);
-
     $qbankcontext = \context_module::instance($cm->id);
     $sourceids = '';
     if (intval($data->mode) === story_form::QUESTIONGEN_MODE_COURSECONTENTS) {
-        // The selection saved for the question bank on submission; local_ai_content adds the content of these sources to the
-        // AI requests.
+        // The submitted selection is saved for the question bank before anything is stored, as saving checks the permission;
+        // local_ai_content adds the content of the stored sources to the AI requests.
         $sourceids = implode(',', \core\di::get(\local_ai_content\context_sources::class)
-            ->get_selection($qbankcontext)
+            ->save_selection($qbankcontext, $data->sourceselector)
             ->get_sourceids());
     }
+
+    $questiongenids = \qbank_questiongen\local\utils::store_questiongen_data($data);
+
     $customdata = [
         'contextid' => $qbankcontext->id,
         'sendexistingquestionsascontext' => !empty($data->sendexistingquestionsascontext),
