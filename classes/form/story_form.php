@@ -16,7 +16,8 @@
 
 namespace qbank_questiongen\form;
 
-use qbank_questiongen\local\question_generator;
+use local_ai_content\form\source_selector_element;
+use local_ai_content\selection_mode;
 
 defined('MOODLE_INTERNAL') || die();
 require_once($CFG->libdir . '/formslib.php');
@@ -37,6 +38,15 @@ class story_form extends \moodleform {
 
     /** @var int constant defining the question generation mode: generate questions based on course contents. */
     const QUESTIONGEN_MODE_COURSECONTENTS = 3;
+
+    /**
+     * Return the context of the question bank the questions are generated for, which the sources are selected for.
+     *
+     * @return \core\context\module The context of the question bank.
+     */
+    private function get_qbank_context(): \core\context\module {
+        return \context_module::instance($this->_customdata['cmid']);
+    }
 
     #[\Override]
     public function definition() {
@@ -108,26 +118,20 @@ class story_form extends \moodleform {
         $mform->addHelpButton('story', 'story', 'qbank_questiongen');
         $mform->hideIf('story', 'mode', 'neq', self::QUESTIONGEN_MODE_STORY);
 
-        [, $cmrec] = get_module_from_cmid($this->_customdata['cmid']);
-
-        $modinfo = get_fast_modinfo($cmrec->course);
-
-        $courseactivities = [];
-        foreach ($modinfo->get_cms() as $cm) {
-            if (question_generator::is_cm_supported($cm) && $cm->uservisible) {
-                $courseactivities[$cm->id] = $cm->name;
-            }
-        }
-
+        // Course contents: the sources selected for the question bank, saved for its context when the form is processed.
+        source_selector_element::register();
         $mform->addElement(
-            'autocomplete',
-            'courseactivities',
-            get_string('activitylist', 'qbank_questiongen'),
-            $courseactivities,
-            ['multiple' => true]
+            source_selector_element::TYPE,
+            'sourceselector',
+            get_string('sourceselector', 'qbank_questiongen'),
+            [
+                'context' => $this->get_qbank_context(),
+                // Questions are generated from the whole content, not from passages matching a question.
+                'defaultmode' => selection_mode::FULL,
+            ]
         );
-        $mform->hideIf('courseactivities', 'mode', 'neq', self::QUESTIONGEN_MODE_COURSECONTENTS);
-        $mform->addHelpButton('courseactivities', 'activitylist', 'qbank_questiongen');
+        $mform->hideIf('sourceselector', 'mode', 'neq', self::QUESTIONGEN_MODE_COURSECONTENTS);
+        $mform->addHelpButton('sourceselector', 'sourceselector', 'qbank_questiongen');
 
         // Preset selection.
         $presetrecords = $DB->get_records('qbank_questiongen_preset');
@@ -227,8 +231,8 @@ class story_form extends \moodleform {
         if (intval($data['mode']) === self::QUESTIONGEN_MODE_STORY && empty(trim($data['story']))) {
             $errors['story'] = get_string('errorstoryempty', 'qbank_questiongen');
         }
-        if (intval($data['mode']) === self::QUESTIONGEN_MODE_COURSECONTENTS && empty($data['courseactivities'])) {
-            $errors['courseactivities'] = get_string('errornoactivitiesselected', 'qbank_questiongen');
+        if (intval($data['mode']) === self::QUESTIONGEN_MODE_COURSECONTENTS && $data['sourceselector']->is_empty()) {
+            $errors['sourceselector'] = get_string('errornosourcesselected', 'qbank_questiongen');
         }
         return $errors;
     }

@@ -16,7 +16,6 @@
 
 namespace qbank_questiongen\local;
 
-use context_module;
 use core_question\local\bank\question_bank_helper;
 use qbank_questiongen\form\story_form;
 use stdClass;
@@ -199,6 +198,7 @@ final class question_generator_test extends \advanced_testcase {
      * @covers \qbank_questiongen\local\question_generator::get_default_system_prompt
      * @covers \qbank_questiongen\local\question_generator::get_default_usermessage_topic
      * @covers \qbank_questiongen\local\question_generator::get_default_usermessage_content
+     * @covers \qbank_questiongen\local\question_generator::get_default_usermessage_sources
      * @group baseline
      */
     public function test_generate_question(): void {
@@ -208,6 +208,7 @@ final class question_generator_test extends \advanced_testcase {
         set_config('systemprompt', question_generator::get_default_system_prompt(), 'qbank_questiongen');
         set_config('usermessagetopic', question_generator::get_default_usermessage_topic(), 'qbank_questiongen');
         set_config('usermessagecontent', question_generator::get_default_usermessage_content(), 'qbank_questiongen');
+        set_config('usermessagesources', question_generator::get_default_usermessage_sources(), 'qbank_questiongen');
 
         $this->setAdminUser();
         $course = $this->getDataGenerator()->create_course();
@@ -312,13 +313,14 @@ final class question_generator_test extends \advanced_testcase {
         $this->assertStringContainsString($dataobject->story, $questionobject->storyprompt);
         $this->assertStringNotContainsString('QUESTION GENERATION MODE - TOPIC', $questionobject->storyprompt);
 
-        // Test course contents mode (same behaviour/user message template as story mode).
+        // Test course contents mode: the content of the selected sources is added by local_ai_content, so the user message
+        // only refers to it.
         $dataobject->mode = story_form::QUESTIONGEN_MODE_COURSECONTENTS;
-        $dataobject->story = 'This is a lot of content that the LLM can use to generate questions from.';
-        $questionobject = $questiongenerator->generate_question($dataobject, false);
+        $dataobject->story = '';
+        $questionobject = $questiongenerator->generate_question($dataobject, false, '12,13');
         $this->assertEquals($generatedxmlfixture, $questionobject->text);
-        $this->assertStringContainsString('QUESTION GENERATION MODE - CONTENTS', $questionobject->storyprompt);
-        $this->assertStringContainsString($dataobject->story, $questionobject->storyprompt);
+        $this->assertStringContainsString('QUESTION GENERATION MODE - COURSE CONTENTS', $questionobject->storyprompt);
+        $this->assertStringNotContainsString('START OF USER PROVIDED CONTENT', $questionobject->storyprompt);
         $this->assertStringNotContainsString('QUESTION GENERATION MODE - TOPIC', $questionobject->storyprompt);
     }
 
@@ -376,262 +378,5 @@ final class question_generator_test extends \advanced_testcase {
         $questionobject = $questiongenerator->generate_question($dataobject, false);
         $this->assertSame('S:English', $questionobject->systemprompt);
         $this->assertSame('U:English', $questionobject->storyprompt);
-    }
-
-    /**
-     * Tests the extracting of content from course modules.
-     *
-     * @covers \qbank_questiongen\local\question_generator::extract_content_from_cm
-     */
-    public function test_extract_content_from_cm(): void {
-        global $CFG;
-        $this->resetAfterTest();
-        $course = $this->getDataGenerator()->create_course();
-        $this->setAdminUser();
-        $qbankcminfo = question_bank_helper::create_default_open_instance($course, 'testquestionbank');
-        $questiongenerator = new question_generator($qbankcminfo->context->id);
-
-        // Test mod_page.
-        $testcontent = 'Very interesting content in a page to generate questions from';
-        $pagegenerator = $this->getDataGenerator()->get_plugin_generator('mod_page');
-        $page = $pagegenerator->create_instance(['course' => $course->id, 'name' => 'testpage', 'content' => $testcontent]);
-        $content = $questiongenerator->extract_content_from_cm(get_fast_modinfo($course)->get_cm($page->cmid));
-        $this->assertEquals($testcontent, $content);
-
-        // Test mod_label.
-        $testcontent = 'Very interesting content in a label to generate questions from';
-        $labelgenerator = $this->getDataGenerator()->get_plugin_generator('mod_label');
-        $label = $labelgenerator->create_instance(['course' => $course->id, 'name' => 'testlabel', 'intro' => $testcontent]);
-        $content = $questiongenerator->extract_content_from_cm(get_fast_modinfo($course)->get_cm($label->cmid));
-        $this->assertEquals($testcontent, $content);
-
-        // Test mod_resource.
-        $testcontent = 'Very interesting content in a resource to generate questions from';
-        $resourcegenerator = $this->getDataGenerator()->get_plugin_generator('mod_resource');
-        $resource = $resourcegenerator->create_instance(['course' => $course->id, 'name' => 'testresource']);
-        $context = context_module::instance($resource->cmid);
-        $fs = get_file_storage();
-        // First of all, cleanup generated files from module generator so we can add our own one.
-        foreach ($fs->get_area_files($context->id, 'mod_resource', 'content') as $file) {
-            $file->delete();
-        }
-
-        // Now test different file types.
-        // We start with simple .txt file.
-        $filerecord = ['component' => 'mod_resource', 'filearea' => 'content',
-            'contextid' => $context->id, 'itemid' => 0, 'filepath' => '/'];
-        $filerecord['filename'] = 'testfile.txt';
-        $file = $fs->create_file_from_string($filerecord, $testcontent);
-
-        $extractor = $this->createMock(\local_ai_content\document_extractor::class);
-        $extractor->method('is_file_supported')
-            ->willReturnCallback(fn(\stored_file $file) => in_array($file->get_mimetype(), ['application/pdf', 'image/png']));
-        $extractor->method('extract_text_from_file')->willReturn('Extracted PDF or image content');
-        \core\di::set(\local_ai_content\document_extractor::class, $extractor);
-        $content = $questiongenerator->extract_content_from_cm(get_fast_modinfo($course)->get_cm($resource->cmid));
-        $this->assertEquals($testcontent, $content);
-        $file->delete();
-
-        // Test a PDF file. We mock the extraction of the content from the PDF. We actually just check if the correct method is
-        // being called and assume the extraction of the content (which is done by an external LLM) will return the text.
-        // The fixture PDF is only being used to determine its mimetype and call the method.
-        $filerecord['filename'] = 'testpdf.pdf';
-        $file = $fs->create_file_from_string(
-            $filerecord,
-            file_get_contents($CFG->dirroot . '/question/bank/questiongen/tests/fixtures/testpdf.pdf')
-        );
-        $content = $questiongenerator->extract_content_from_cm(get_fast_modinfo($course)->get_cm($resource->cmid));
-        $this->assertEquals('Extracted PDF or image content', $content);
-        $file->delete();
-
-        $filerecord['filename'] = 'testimage.png';
-        $file = $fs->create_file_from_string($filerecord, file_get_contents($CFG->dirroot . '/pix/s/approve.png'));
-        $content = $questiongenerator->extract_content_from_cm(get_fast_modinfo($course)->get_cm($resource->cmid));
-        $this->assertEquals('Extracted PDF or image content', $content);
-        $file->delete();
-
-        // Test mod_folder.
-        $testcontent = 'Very interesting content in a file in a folder to generate questions from';
-        $foldergenerator = $this->getDataGenerator()->get_plugin_generator('mod_folder');
-        $folder = $foldergenerator->create_instance(['course' => $course->id, 'name' => 'testfolder']);
-        $context = context_module::instance($folder->cmid);
-        $fs = get_file_storage();
-        $filerecord = ['component' => 'mod_folder', 'filearea' => 'content', 'contextid' => $context->id, 'itemid' => 0,
-            'filepath' => '/'];
-        $filerecord['filename'] = 'testfile.txt';
-        $file1 = $fs->create_file_from_string($filerecord, $testcontent);
-        $filerecord['filename'] = 'testpdf.pdf';
-        $file2 = $fs->create_file_from_string(
-            $filerecord,
-            file_get_contents($CFG->dirroot . '/question/bank/questiongen/tests/fixtures/testpdf.pdf')
-        );
-        $filerecord['filename'] = 'testimage.png';
-        $file3 = $fs->create_file_from_string($filerecord, file_get_contents($CFG->dirroot . '/pix/s/approve.png'));
-
-        $this->assertEquals(
-            $testcontent . "\n\n" . 'Extracted PDF or image content' . "\n\n" . 'Extracted PDF or image content',
-            $questiongenerator->extract_content_from_cm(get_fast_modinfo($course)->get_cm($folder->cmid))
-        );
-        $file1->delete();
-        $file2->delete();
-        $file3->delete();
-
-        // Test mod_lesson.
-        $testcontent1 = 'Very interesting content in a lesson, page 1';
-        $testcontent2 = 'Very interesting content in a lesson, page 2';
-        $lessongenerator = $this->getDataGenerator()->get_plugin_generator('mod_lesson');
-        $lesson = $lessongenerator->create_instance(['course' => $course->id, 'name' => 'testlesson']);
-        $contentrecord1 = [
-            'contents_editor' => [
-                'text' => $testcontent1,
-                'format' => FORMAT_MOODLE,
-                'itemid' => 0,
-            ],
-        ];
-        $contentrecord2 = [
-            'contents_editor' => [
-                'text' => $testcontent2,
-                'format' => FORMAT_MOODLE,
-                'itemid' => 0,
-            ],
-        ];
-        $lessongenerator->create_content($lesson, $contentrecord1);
-        $lessongenerator->create_content($lesson, $contentrecord2);
-        $content = $questiongenerator->extract_content_from_cm(get_fast_modinfo($course)->get_cm($lesson->cmid));
-        $this->assertEquals($testcontent2 . "\n\n" . $testcontent1, $content);
-
-        // Test mod_book.
-        $testtitle1 = 'Chapter 1 title';
-        $testtitle2 = 'Chapter 2 title';
-        $testcontent1 = 'Very interesting content in a book, chapter 1';
-        $testcontent2 = 'Very interesting content in a book, chapter 2';
-        $bookgenerator = $this->getDataGenerator()->get_plugin_generator('mod_book');
-        $book = $bookgenerator->create_instance(['course' => $course->id, 'name' => 'testbook']);
-        $contentrecord1 = ['title' => $testtitle1, 'content' => $testcontent1];
-        $contentrecord2 = ['title' => $testtitle2, 'content' => $testcontent2];
-        $bookgenerator->create_content($book, $contentrecord1);
-        $bookgenerator->create_content($book, $contentrecord2);
-        $content = $questiongenerator->extract_content_from_cm(get_fast_modinfo($course)->get_cm($book->cmid));
-        $this->assertEquals($testtitle2 . "\n" . $testcontent2 . "\n\n" . $testtitle1 . "\n" . $testcontent1, $content);
-    }
-
-    /**
-     * Tests the formatting of the extract cm content.
-     *
-     * @param string $content the content to format
-     * @param string $expected the expected formatted content
-     * @dataProvider format_extracted_cm_content_provider
-     * @covers       \qbank_questiongen\local\question_generator::format_extracted_cm_content
-     */
-    public function test_format_extracted_cm_content(string $content, string $expected): void {
-        $this->assertEquals($expected, question_generator::format_extracted_cm_content($content));
-    }
-
-    /**
-     * Data provider for test_format_extracted_cm_content test function
-     *
-     * @return array[] array of test cases
-     */
-    public static function format_extracted_cm_content_provider(): array {
-        return [
-            'remove_p_tags' => [
-                'content' => '<p style="color:red">test text</p>',
-                'expected' => 'test text' . "\n",
-            ],
-            'multiple_paragraphs' => [
-                'content' => '<p style="color: red;">test text</p><div>Some text in between</div><p>another test text</p>',
-                'expected' => 'test text' . "\n\n" . 'Some text in between' . "\n" . 'another test text' . "\n",
-            ],
-            'line_breaks' => [
-                'content' => 'test text<br/>another test text<br>final test text',
-                'expected' => 'test text' . "\n" . 'another test text' . "\n" . 'final test text',
-            ],
-            'general_removal_of_tags' => [
-                'content' => '<style>p { color: red; }</style>test <b>text</b> with <span>tags</span>',
-                // The word "text" is emphasized.
-                'expected' => 'test TEXT with tags',
-            ],
-            'trailingwhitespaces' => [
-                'content' => '   test text  ',
-                'expected' => 'test text',
-            ],
-        ];
-    }
-
-    /**
-     * Tests the extraction of content from PDF or image with an external AI system.
-     *
-     * @covers \qbank_questiongen\local\question_generator::extract_content_from_pdf_or_image
-     */
-    public function test_extract_content_from_pdf_or_image(): void {
-        global $CFG;
-        $this->resetAfterTest();
-        $this->setAdminUser();
-        $course = $this->getDataGenerator()->create_course();
-        $qbankcminfo = question_bank_helper::create_default_open_instance($course, 'testquestionbank');
-        $fs = get_file_storage();
-        // That's just a fake file record for testing purposes. We just need a stored_file.
-        $filerecord = ['component' => 'qbank_questiongen', 'filearea' => 'test', 'contextid' => $qbankcminfo->context->id,
-            'itemid' => 0, 'filepath' => '/', 'filename' => 'testpdf.pdf'];
-        $file = $fs->create_file_from_string(
-            $filerecord,
-            file_get_contents($CFG->dirroot . '/question/bank/questiongen/tests/fixtures/testpdf.pdf')
-        );
-
-        $extractor = $this->createMock(\local_ai_content\document_extractor::class);
-        $extractor->expects($this->once())
-            ->method('extract_text_from_file')
-            ->with($file, $qbankcminfo->context->id, $file->get_userid() ?: null, 'qbank_questiongen')
-            ->willReturn('content from file');
-        \core\di::set(\local_ai_content\document_extractor::class, $extractor);
-
-        $questiongenerator = new question_generator($qbankcminfo->context->id);
-        $this->assertEquals('content from file', $questiongenerator->extract_content_from_pdf_or_image($file));
-    }
-
-    /**
-     * Tests that extraction failures are wrapped as questiongen_exception.
-     *
-     * @covers \qbank_questiongen\local\question_generator::extract_content_from_cm
-     */
-    public function test_extract_content_from_cm_wraps_extractor_exception(): void {
-        global $CFG;
-
-        $this->resetAfterTest();
-        $this->setAdminUser();
-        $course = $this->getDataGenerator()->create_course();
-        $qbankcminfo = question_bank_helper::create_default_open_instance($course, 'testquestionbank');
-
-        $resourcegenerator = $this->getDataGenerator()->get_plugin_generator('mod_resource');
-        $resource = $resourcegenerator->create_instance(['course' => $course->id, 'name' => 'testresource']);
-        $context = context_module::instance($resource->cmid);
-        $fs = get_file_storage();
-        foreach ($fs->get_area_files($context->id, 'mod_resource', 'content') as $file) {
-            $file->delete();
-        }
-
-        $filerecord = [
-            'component' => 'mod_resource',
-            'filearea' => 'content',
-            'contextid' => $context->id,
-            'itemid' => 0,
-            'filepath' => '/',
-            'filename' => 'testpdf.pdf',
-        ];
-        $fs->create_file_from_string(
-            $filerecord,
-            file_get_contents($CFG->dirroot . '/question/bank/questiongen/tests/fixtures/testpdf.pdf')
-        );
-
-        $extractor = $this->createMock(\local_ai_content\document_extractor::class);
-        $extractor->method('is_file_supported')->willReturn(true);
-        $extractor->method('extract_text_from_file')
-            ->willThrowException(new \moodle_exception('error_pdfrenderingunavailable', 'local_ai_content'));
-        \core\di::set(\local_ai_content\document_extractor::class, $extractor);
-
-        $questiongenerator = new question_generator($qbankcminfo->context->id);
-        $this->expectException(questiongen_exception::class);
-        $this->expectExceptionMessage(get_string('error_pdfrenderingunavailable', 'local_ai_content'));
-        $questiongenerator->extract_content_from_cm(get_fast_modinfo($course)->get_cm($resource->cmid));
     }
 }

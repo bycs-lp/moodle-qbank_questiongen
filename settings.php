@@ -111,6 +111,15 @@ if ($hassiteconfig) {
         )
     );
 
+    $settings->add(
+        new admin_setting_configtextarea(
+            'qbank_questiongen/usermessagesources',
+            get_string('usermessagesources', 'qbank_questiongen'),
+            get_string('usermessagesourcesdesc', 'qbank_questiongen'),
+            \qbank_questiongen\local\question_generator::get_default_usermessage_sources()
+        )
+    );
+
     // Add text with link to management as setting.
     $settings->add(
         new admin_setting_description(

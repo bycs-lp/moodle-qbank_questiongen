@@ -25,17 +25,6 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$string['activitylist'] = 'List of activities';
-$string['activitylist_help'] = 'Select the activities that should be used to generate questions. You can select multiple activities. <strong>Please note that sending a lot of content can cause high costs. Also note that not all activity types are supported.</strong><br/>
-Currently supported are:
-<ul>
-  <li>Text and media area</li>
-  <li>Page</li>
-  <li>File (text-based files types, images and PDF)</li>
-  <li>Folder (all folder files with text-based file types, images or PDF, including subdirectories)</li>
-  <li>Lesson</li>
-  <li>Book</li>
-</ul>';
 $string['addidentifier'] = 'Add a preconfigured prefix ("{$a}") to the question name';
 $string['addpreset'] = 'Add preset';
 $string['aiidentifiersetting'] = 'Question name prefix';
@@ -57,13 +46,12 @@ See <a href="https://docs.moodle.org/en/Cron#Setting_up_cron_on_your_system">
 https://docs.moodle.org/en/Cron#Setting_up_cron_on_your_system
 </a> for more information.';
 $string['editpreset'] = 'Edit the preset before sending it to the AI';
-$string['errorcoursecontentsempty'] = 'The content of the selected activities is empty. Questions cannot be generated.';
 $string['errorcreatingquestions'] = 'An error occurred while creating the questions: {$a->failed} out of {$a->total} failed.';
 $string['errorcreatingquestionscritical'] = 'An error occurred while creating the questions. Please retry to generate the questions.';
 $string['errorformfieldempty'] = 'Field must not be empty';
 $string['errorimagetotextnotavailable'] = 'AI based image to text conversion is not available. You cannot use PDF or images as content.';
-$string['errornoactivitiesselected'] = 'If you want to use content from the course to generate questions from you have to select at least one activity';
 $string['errornogenerateentriesfound'] = 'No entries for generating questions could be found.';
+$string['errornosourcesselected'] = 'If you want to generate questions from course contents, you have to select and save at least one source.';
 $string['errornotcreated'] = 'Error: questions were not created';
 $string['errorpdfnotsupported'] = 'The PDF you were trying to use unfortunately seems to not being compatible: {$a}';
 $string['errorquestiongenunavailable'] = 'The AI question generation is not available.';
@@ -126,6 +114,8 @@ $string['questiongeneratingfinished'] = 'All {$a} question generations have been
 $string['questiongeneratingstatus'] = 'Question {$a->current} out of {$a->total} processed.';
 $string['sendexistingquestionsascontext'] = 'Send existing questions as context';
 $string['sendexistingquestionsascontext_help'] = 'Enable to make the tool send all question titles and question texts from all the questions in the current category to the external AI system to enable the AI system to generate questions that are different from the already existing ones.';
+$string['sourceselector'] = 'Sources';
+$string['sourceselector_help'] = 'Select the content of the course the questions are generated from. Only content made available to AI can be selected. When the questions are generated, the selection is kept for this question bank.<strong>Please note that sending a lot of content can cause high costs.</strong>';
 $string['story'] = 'Content';
 $string['story_help'] = 'Provide the content the LLM should generate questions from. If this is being used the LLM is being instructed not to use own training data but instead use whatever you insert here. You can also copy/paste whole articles, for example from wikipedia. Make sure you provide enough content to allow the LLM to generate useful questions.';
 $string['systemprompt'] = 'System prompt template';
@@ -147,11 +137,18 @@ $string['tasksuccess'] = 'The question generation task was successfully created'
 $string['topic'] = 'Topic';
 $string['topic_help'] = 'The topic of your questions. Describe the topic you want the LLM to generate questions for.';
 $string['usermessagecontent'] = 'User message template (content mode)';
-$string['usermessagecontentdesc'] = 'This template is sent to the AI as the user message when the question is generated in "Provide content" or "Course contents" mode, i.e. the AI must only use the provided content and not its own training data.<br>
+$string['usermessagecontentdesc'] = 'This template is sent to the AI as the user message when the question is generated in "Provide content" mode, i.e. the AI must only use the provided content and not its own training data.<br>
 <br>
 <strong>Placeholders:</strong><br>
 <ul>
 <li><strong>{{story}}</strong> – the content provided by the user</li>
+<li><strong>{{currentlang}}</strong> – the current language of the user, for example "English"</li>
+</ul>';
+$string['usermessagesources'] = 'User message template (course contents mode)';
+$string['usermessagesourcesdesc'] = 'This template is sent to the AI as the user message when the question is generated in "Course contents" mode. The content of the selected sources is added to the request as context, so the template only has to refer to it. The AI must only use these contents and not its own training data.<br>
+<br>
+<strong>Placeholders:</strong><br>
+<ul>
 <li><strong>{{currentlang}}</strong> – the current language of the user, for example "English"</li>
 </ul>';
 $string['usermessagetopic'] = 'User message template (topic mode)';

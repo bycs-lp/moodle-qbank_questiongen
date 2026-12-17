@@ -16,8 +16,6 @@
 
 namespace qbank_questiongen\local;
 
-use cm_info;
-use lesson;
 use qbank_questiongen\form\story_form;
 use question_bank;
 use stdClass;
@@ -31,9 +29,6 @@ use stdClass;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class question_generator {
-    /** @var string[] Text mimetypes that can be read directly from file contents. */
-    const TEXT_MIMETYPES = ['text/plain', 'text/html', 'text/csv'];
-
     /**
      * Creates an instance of the question_generator.
      */
@@ -110,6 +105,23 @@ EOT;
     }
 
     /**
+     * Returns the default user message template for the "course contents" mode.
+     *
+     * In this mode the content of the sources selected for the question bank is added to the request by local_ai_content
+     * (as context of the system message), so the template only refers to it. The LLM must not use its own training data.
+     * Supported placeholder: {{currentlang}}.
+     *
+     * @return string the default user message template for course contents mode
+     */
+    public static function get_default_usermessage_sources(): string {
+        return <<<'EOT'
+## QUESTION GENERATION MODE - COURSE CONTENTS
+Create a question from the course materials provided to you as context. Only use these materials and do not use any
+training data.
+EOT;
+    }
+
+    /**
      * Renders the system prompt template.
      *
      * The conditional {{#sendexistingquestions}}...{{/sendexistingquestions}} block is resolved by a regular expression:
@@ -154,10 +166,17 @@ EOT;
      * Generate a question by using an external LLM.
      *
      * @param stdClass $dataobject of the stored processing data from qbank_questiongen DB table extended with example data.
+     * @param bool $sendexistingquestionsascontext whether to send the existing questions of the category as context
+     * @param string $sourceids comma separated ids of the sources selected for the question bank whose content
+     *  local_ai_content adds to the request, empty for none
      * @return stdClass|string object containing information about the generated question or string containing an error message
      *  in case of an error occurred and no question could be generated
      */
-    public function generate_question(stdClass $dataobject, bool $sendexistingquestionsascontext): stdClass|string {
+    public function generate_question(
+        stdClass $dataobject,
+        bool $sendexistingquestionsascontext,
+        string $sourceids = ''
+    ): stdClass|string {
         global $CFG, $DB;
         require_once($CFG->dirroot . '/question/engine/bank.php');
 
@@ -214,6 +233,8 @@ EOT;
             // training data, whereas story/course contents mode restricts the LLM to the provided content.
             if (intval($dataobject->mode) === story_form::QUESTIONGEN_MODE_TOPIC) {
                 $usermessagetemplate = get_config('qbank_questiongen', 'usermessagetopic');
+            } else if (intval($dataobject->mode) === story_form::QUESTIONGEN_MODE_COURSECONTENTS) {
+                $usermessagetemplate = get_config('qbank_questiongen', 'usermessagesources');
             } else {
                 $usermessagetemplate = get_config('qbank_questiongen', 'usermessagecontent');
             }
@@ -237,7 +258,7 @@ EOT;
             [
                 'generatedquestiontext' => $generatedquestiontext,
                 'errormessage' => $errormessage,
-            ] = $this->retrieve_llm_response($messages);
+            ] = $this->retrieve_llm_response($messages, $sourceids);
         }
 
         if (!empty($errormessage)) {
@@ -258,192 +279,15 @@ EOT;
     }
 
     /**
-     * Generates the story to send to the LLM based on the content from course activites.
-     *
-     * @param array $courseactivities list of course module ids
-     * @return string text extracted from the activities that can be send as context to the external AI system
-     */
-    public function create_story_from_cms(array $courseactivities): string {
-        global $CFG;
-        require_once($CFG->dirroot . '/question/editlib.php');
-
-        [, $firstcm] = get_module_from_cmid(reset($courseactivities));
-        $modinfo = get_fast_modinfo($firstcm->course);
-        $story = '';
-        $cms = array_filter($modinfo->get_cms(), fn($cm) => in_array($cm->id, $courseactivities));
-
-        foreach ($cms as $cm) {
-            if (!in_array($cm->id, $courseactivities)) {
-                continue;
-            }
-            if (!$this->is_cm_supported($cm)) {
-                debugging('Course module with id ' . $cm->id . ' is currently not supported');
-                continue;
-            }
-            $story .= $this->extract_content_from_cm($cm);
-        }
-        return $story;
-    }
-
-    /**
-     * Returns if a course module is supported by the question generator.
-     *
-     * @param cm_info $cm the cm_info object of the course module
-     * @return bool true if extracting content from the course module is supported, false otherwise
-     */
-    public static function is_cm_supported(cm_info $cm): bool {
-        if (in_array($cm->modname, ['page', 'label', 'lesson', 'book', 'folder'])) {
-            return true;
-        }
-        if ($cm->modname === 'resource') {
-            $context = \context_module::instance($cm->id);
-            $fs = get_file_storage();
-            $files = $fs->get_area_files($context->id, 'mod_resource', 'content', 0, 'sortorder DESC, id ASC', false);
-            $file = reset($files);
-            if (empty($file)) {
-                return false;
-            }
-            $extractor = \core\di::get(\local_ai_content\document_extractor::class);
-            return $extractor->is_file_supported($file);
-        }
-        return false;
-    }
-
-    /**
-     * For a given course module, extract the content as plain text.
-     *
-     * @param cm_info $cm the cm_info object of the course module
-     * @return string the content of the course module as plain text.
-     * @throws \coding_exception if the course module is not supported
-     */
-    public function extract_content_from_cm(cm_info $cm): string {
-        global $CFG, $DB;
-        // TODO Eventually also respect course module descriptions and title?
-        $content = '';
-        $instance = $cm->get_instance_record();
-        switch ($cm->modname) {
-            case 'page':
-                $content = $instance->content;
-                break;
-            case 'label':
-                $content = $instance->intro;
-                break;
-            case 'resource':
-                $context = \context_module::instance($cm->id);
-                $fs = get_file_storage();
-                $files = $fs->get_area_files($context->id, 'mod_resource', 'content', 0, 'sortorder DESC, id ASC', false);
-                $file = reset($files);
-                if (!empty($file)) {
-                    $content = $this->extract_content_from_file($file);
-                }
-                break;
-            case 'folder':
-                $context = \context_module::instance($cm->id);
-                $fs = get_file_storage();
-                $files = $fs->get_area_files($context->id, 'mod_folder', 'content', 0, 'id ASC', false);
-                $filecontents = [];
-                foreach ($files as $file) {
-                    if (!empty($file)) {
-                        $filecontent = trim($this->extract_content_from_file($file));
-                        if ($filecontent !== '') {
-                            $filecontents[] = $filecontent;
-                        }
-                    }
-                }
-                // Will later be converted to proper line breaks.
-                $content = implode("<br/><br/>", $filecontents);
-                break;
-            case 'lesson':
-                require_once($CFG->dirroot . '/mod/lesson/locallib.php');
-                $lesson = lesson::load($instance->id);
-                $pages = $lesson->load_all_pages();
-                $pagescontents = [];
-                foreach ($pages as $page) {
-                    // We must not use $page->get_contents() here because it requires having the $PAGE object set up properly for
-                    // the lesson course module which we do not have.
-                    $pagescontents[] = trim($page->properties()->contents);
-                }
-                $content = implode("<br/><br/>", $pagescontents);
-                break;
-            case 'book':
-                require_once($CFG->dirroot . '/mod/book/locallib.php');
-                $book = $DB->get_record('book', ['id' => $instance->id]);
-                $chapters = book_preload_chapters($book);
-                $chaptercontents = [];
-                foreach ($chapters as $chapter) {
-                    $chaptercontents[] = $chapter->title . "<br/>" . $chapter->content;
-                }
-                $content = implode("<br/><br/>", $chaptercontents);
-                break;
-            default:
-                throw new \coding_exception('Unsupported course module/course module type - cmid: ' . $cm->id . ', ' .
-                    $cm->modname);
-        }
-
-        return empty($content) ? '' : self::format_extracted_cm_content($content);
-    }
-
-    /**
-     * Extracts content from pdf or image files.
-     *
-     * Delegates extraction to local_ai_content\document_extractor.
-     *
-     * @param \stored_file $file The file to send
-     * @return string the extracted content as text
-     */
-    public function extract_content_from_pdf_or_image(\stored_file $file): string {
-        $extractor = \core\di::get(\local_ai_content\document_extractor::class);
-        return $extractor->extract_text_from_file($file, $this->contextid, $file->get_userid() ?: null, 'qbank_questiongen');
-    }
-
-    /**
-     * Extract content from a file.
-     *
-     * Extraction failures propagate to the caller.
-     *
-     * @param \stored_file $file The file to process.
-     * @return string The extracted content.
-     */
-    private function extract_content_from_file(\stored_file $file): string {
-        if (in_array($file->get_mimetype(), self::TEXT_MIMETYPES)) {
-            return $file->get_content();
-        }
-
-        $extractor = \core\di::get(\local_ai_content\document_extractor::class);
-        try {
-            return $extractor->extract_text_from_file($file, $this->contextid, $file->get_userid() ?: null, 'qbank_questiongen');
-        } catch (\moodle_exception $exception) {
-            throw new questiongen_exception(
-                $exception->errorcode,
-                $exception->module,
-                $exception->link,
-                $exception->a,
-                $exception->debuginfo
-            );
-        }
-    }
-
-    /**
-     * Helper function to format the extracted content.
-     *
-     * It basically removes all HTML tags and converts line breaks into text line breaks.
-     *
-     * @param string $content the content to format
-     * @return string the formatted content
-     */
-    public static function format_extracted_cm_content(string $content): string {
-        $content = trim($content);
-        return html_to_text($content, 0, false);
-    }
-
-    /**
      * Helper function to retrieve the generated question XML from the external LLM.
      *
      * @param array $messages a standardized messages array containing the "conversation" with the LLM
+     * @param string $sourceids comma separated ids of the selected sources whose content local_ai_content adds to the
+     *  request (request option "sourceids"), empty for none
      * @return string[] array with keys 'generatedquestionxml' and 'errormessage'. If 'errormessage' is empty retrieving
      *  was successful, otherwise it contains an error message.
      */
-    public function retrieve_llm_response(array $messages): array {
+    public function retrieve_llm_response(array $messages, string $sourceids = ''): array {
         // TODO Implement different backend(s). It's only local_ai_manager for now.
         $return = [
             'generatedquestiontext' => '',
@@ -451,11 +295,15 @@ EOT;
         ];
         $manager = new \local_ai_manager\manager('questiongeneration');
         $lastmessage = array_pop($messages);
+        $options = ['conversationcontext' => $messages];
+        if ($sourceids !== '') {
+            $options['sourceids'] = $sourceids;
+        }
         $result = $manager->perform_request(
             $lastmessage['message'],
             'qbank_questiongen',
             $this->contextid,
-            ['conversationcontext' => $messages]
+            $options
         );
         if ($result->get_code() === 200) {
             $return['generatedquestiontext'] = $result->get_content();

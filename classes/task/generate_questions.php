@@ -55,22 +55,6 @@ class generate_questions extends \core\task\adhoc_task {
                 )
             );
 
-            // Before creating questions we need to check, if we need to generate the story from the course content first.
-            if (property_exists($customdata, 'courseactivities') && !empty($customdata->courseactivities)) {
-                $questiongenerator = new question_generator($customdata->contextid);
-                $story = $questiongenerator->create_story_from_cms($customdata->courseactivities);
-
-                foreach ($questiongenrecords as $dbrecord) {
-                    $dbrecord->story = $story;
-                    $DB->update_record('qbank_questiongen', $dbrecord);
-                }
-                if (empty(trim($story))) {
-                    $this->progress->update_full(100, '');
-                    $this->progress->error(get_string('errorcoursecontentsempty', 'qbank_questiongen'));
-                    return;
-                }
-            }
-
             // Create questions.
             mtrace("[qbank_questiongen] Creating Questions with AI...\n");
 
@@ -87,7 +71,11 @@ class generate_questions extends \core\task\adhoc_task {
                 while (!$created && $dbrecord->tries <= $maxtries) {
                     // Get questions from AI API.
                     $questiongenerator = new question_generator($customdata->contextid);
-                    $question = $questiongenerator->generate_question($dbrecord, $customdata->sendexistingquestionsascontext);
+                    $question = $questiongenerator->generate_question(
+                        $dbrecord,
+                        $customdata->sendexistingquestionsascontext,
+                        $customdata->sourceids
+                    );
                     if (!is_object($question)) {
                         // An error occurred.
                         // We do not retry here, because if the subsystem returns an error it's very likely that it's a general

@@ -101,16 +101,23 @@ if ($mform->is_cancelled() && empty($disablederrormessage)) {
         $courseid = required_param('courseid', PARAM_INT);
     }
 
+    $qbankcontext = \context_module::instance($cm->id);
+    $sourceids = '';
+    if (intval($data->mode) === story_form::QUESTIONGEN_MODE_COURSECONTENTS) {
+        // The submitted selection is saved for the question bank before anything is stored, as saving checks the permission;
+        // local_ai_content adds the content of the stored sources to the AI requests.
+        $sourceids = implode(',', \core\di::get(\local_ai_content\context_sources::class)
+            ->save_selection($qbankcontext, $data->sourceselector)
+            ->get_sourceids());
+    }
+
     $questiongenids = \qbank_questiongen\local\utils::store_questiongen_data($data);
 
     $customdata = [
-        'contextid' => \context_module::instance($cm->id)->id,
+        'contextid' => $qbankcontext->id,
         'sendexistingquestionsascontext' => !empty($data->sendexistingquestionsascontext),
+        'sourceids' => $sourceids,
     ];
-
-    if (intval($data->mode) === story_form::QUESTIONGEN_MODE_COURSECONTENTS) {
-        $customdata['courseactivities'] = $data->courseactivities;
-    }
 
     // We intentionally do not queue one task for each question generation here, because we want the question generations to run
     // one after each other. That of course takes longer, but allows us to send als the newly created question as context for the
