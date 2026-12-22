@@ -26,7 +26,7 @@ defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'qbank_questiongen';
 $plugin->release = '3.0';
-$plugin->version  = 2026102100;
+$plugin->version  = 2026112700;
 $plugin->requires = 2025041401;
 $plugin->supported = [500, 502];
 $plugin->maturity = MATURITY_ALPHA;

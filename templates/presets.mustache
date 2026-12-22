@@ -15,9 +15,9 @@
     along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 }}
 {{!
-    @template qbank_questiongen/loading
+    @template qbank_questiongen/presets
 
-    Template which defines the data shown when question are ready.
+    Template which lists the global presets with their selection status and export links.
 
     Classes required for JS:
     * none
@@ -27,10 +27,14 @@
 
     Example context (json):
     {
+        "exporturl": "https://example.com/question/bank/questiongen/presets.php?export=1&sesskey=abc",
         "presets": [
             {
                 "id": 5,
                 "name": "Example preset multiple choice",
+                "selectionstatus": "Multiple choice",
+                "selectiondescription": "Recall of facts",
+                "exporturl": "https://example.com/question/bank/questiongen/presets.php?export=1&id=5&sesskey=abc",
                 "primer": "You are a helpful assistant",
                 "instructions": "Create a multiple choice question...",
                 "example": "&lt;?xml version=..."
@@ -38,6 +42,9 @@
             {
                 "id": 8,
                 "name": "Example preset match",
+                "selectionstatus": "Not available for automatic selection: check the XML example.",
+                "selectiondescription": "",
+                "exporturl": "https://example.com/question/bank/questiongen/presets.php?export=1&id=8&sesskey=abc",
                 "primer": "You are a helpful assistant",
                 "instructions": "Create a match question...",
                 "example": "&lt;?xml version=..."
@@ -48,6 +55,7 @@
 <div class="d-flex flex-column">
     <div class="mt-5 mb-5">
         <a href="{{config.wwwroot}}/question/bank/questiongen/edit_preset.php" class="btn btn-primary">{{#str}}addpreset, qbank_questiongen{{/str}}</a>
+        <a href="{{exporturl}}" class="btn btn-secondary">{{#pix}}i/export, core{{/pix}} {{#str}}exportpresets, qbank_questiongen{{/str}}</a>
     </div>
     <div class="table-responsive">
         <table class="table table-hover table-bordered">
@@ -62,7 +70,11 @@
             <tbody>
             {{#presets}}
                 <tr>
-                    <td><a href="{{config.wwwroot}}/question/bank/questiongen/edit_preset.php?id={{id}}">{{name}}</a></td>
+                    <td><a href="{{config.wwwroot}}/question/bank/questiongen/edit_preset.php?id={{id}}">{{name}}</a>
+                        <div class="small">{{selectionstatus}}</div>
+                        <div class="small text-muted">{{selectiondescription}}</div>
+                        <a href="{{exporturl}}" class="btn btn-icon" title="{{#str}}exportpreset, qbank_questiongen{{/str}}" aria-label="{{#str}}exportpreset, qbank_questiongen{{/str}}">{{#pix}}i/export, core{{/pix}}</a>
+                    </td>
                     <td>{{{primer}}}</td>
                     <td>{{{instructions}}}</td>
                     <td><div style="max-width: 500px; max-height: 200px; overflow: scroll">{{{example}}}</div></td>
@@ -72,4 +84,3 @@
         </table>
     </div>
 </div>
-
