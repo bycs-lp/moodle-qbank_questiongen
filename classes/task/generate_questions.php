@@ -31,7 +31,7 @@ class generate_questions extends \core\task\adhoc_task {
 
     #[\Override]
     public function execute() {
-        global $DB, $USER;
+        global $CFG, $DB, $USER;
         $clock = \core\di::get(\core\clock::class);
 
         try {
@@ -232,14 +232,10 @@ class generate_questions extends \core\task\adhoc_task {
                 // These are localised plugin messages intended for the user; other exceptions may expose internals.
                 $usererrormessage = $exception->getMessage();
             }
-            // The task log is only visible to administrators, so it receives the full diagnostics.
-            mtrace('Exception thrown during task. Task will not be requeued. This is just for debugging purposes.');
-            mtrace('Exception message: ' . $exception->getMessage());
-            if ($exception instanceof \moodle_exception) {
-                mtrace('Exception debug info: ' . $exception->debuginfo);
-            }
-            mtrace('Exception stack trace:');
-            mtrace($exception->getTraceAsString());
+            // Keep the task log short: debug info and stack traces can contain endpoints, request data and generated content.
+            mtrace('Exception thrown during task. Task will not be requeued.');
+            mtrace('Exception: ' . get_class($exception) . ': ' . $exception->getMessage() . ' in '
+                . str_replace($CFG->dirroot, '', $exception->getFile()) . ':' . $exception->getLine());
             if ($this->progress->get_percent() === 0.0) {
                 // If no progress has been made yet, set it to 100% so it's clear that the process is done and the user can see the
                 // red color signaling an error.

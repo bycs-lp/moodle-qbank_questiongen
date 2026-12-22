@@ -275,6 +275,32 @@ final class xml_importer_test extends \advanced_testcase {
     }
 
     /**
+     * Plain text is stored unchanged and Markdown is stored as cleaned HTML.
+     */
+    public function test_import_plain_text_and_markdown_formats(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $bank = question_bank_helper::create_default_open_instance($course, 'formats');
+        $generator = $this->getDataGenerator()->get_plugin_generator('core_question');
+        $category = $generator->create_question_category(['contextid' => $bank->context->id]);
+        $response = new stdClass();
+        $response->text = '<?xml version="1.0" encoding="UTF-8"?><quiz><question type="essay">'
+            . '<name><text>Formats</text></name>'
+            . '<questiontext format="plain_text"><text>Tom &amp; Jerry &lt;3</text></questiontext>'
+            . '<generalfeedback format="markdown"><text>**Bold** &lt;script&gt;alert(1)&lt;/script&gt;</text></generalfeedback>'
+            . '</question></quiz>';
+        $this->assertTrue(xml_importer::parse_questions($category->id, $response, false));
+        $record = $DB->get_record('question', ['name' => 'Formats'], '*', MUST_EXIST);
+        $this->assertSame('Tom & Jerry <3', $record->questiontext);
+        $this->assertEquals(FORMAT_PLAIN, $record->questiontextformat);
+        $this->assertStringContainsString('<strong>Bold</strong>', $record->generalfeedback);
+        $this->assertStringNotContainsString('<script', $record->generalfeedback);
+        $this->assertEquals(FORMAT_HTML, $record->generalfeedbackformat);
+    }
+
+    /**
      * Helper function importing a fixture question and returns the imported question.
      *
      * @param int $qcatid The question category id to which the question should be imported

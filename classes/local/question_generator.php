@@ -227,11 +227,6 @@ EOT;
         $primer = $dataobject->primer;
         $story = $dataobject->story;
         $instructions = $dataobject->instructions;
-        if (!empty($dataobject->pedagogy)) {
-            $instructions .= "\n\n## PEDAGOGICAL REQUIREMENTS\n" . $dataobject->pedagogy
-                . "\nApply these requirements only within the selected question type and source restrictions. "
-                . 'Return exactly one Moodle XML question, with no category instructions or additional text.';
-        }
         $example = $dataobject->example;
 
         $errormessage = '';
@@ -277,6 +272,12 @@ EOT;
                 $usermessagetemplate,
                 ['story' => $story, 'currentlang' => $currentlang]
             );
+            // Send the requirements as their own section so they do not depend on placeholders in customised prompts.
+            if (!empty($dataobject->pedagogy)) {
+                $usermessage .= "\n\n## PEDAGOGICAL REQUIREMENTS\n" . $dataobject->pedagogy
+                    . "\nApply these requirements only within the selected question type and source restrictions. "
+                    . 'Return exactly one Moodle XML question, with no category instructions or additional text.';
+            }
 
             $messages = [
                 [
@@ -325,7 +326,6 @@ EOT;
         $params = [
             'categoryid' => $categoryid,
             'readystatus' => \core_question\local\bank\question_version_status::QUESTION_STATUS_READY,
-            'readystatusqv' => \core_question\local\bank\question_version_status::QUESTION_STATUS_READY,
         ];
         // Same rule as question_has_capability_on(): viewall shows every question, viewmine only the user's own ones.
         $ownercondition = '';
@@ -337,12 +337,12 @@ EOT;
             $params['userid'] = $USER->id;
         }
         // Query afresh for each request so previously generated questions in this batch can help avoid duplicates.
+        // Only the latest version counts: a hidden or draft latest version excludes the question, older versions are not used.
         $sql = "SELECT q.id, q.name, q.questiontext
                   FROM {question} q
                   JOIN {question_versions} qv ON qv.questionid = q.id
              LEFT JOIN {question_versions} qv2 ON qv2.questionbankentryid = qv.questionbankentryid
                                               AND qv2.version > qv.version
-                                              AND qv2.status = :readystatusqv
                   JOIN {question_bank_entries} qbe ON qbe.id = qv.questionbankentryid
                  WHERE qbe.questioncategoryid = :categoryid
                        AND q.parent = 0
@@ -610,12 +610,9 @@ EOT;
         if ($result->get_code() === 200) {
             $return['generatedquestiontext'] = $result->get_content();
         } else {
-            // Diagnostics go to the task log only; the returned message is shown to the user.
+            // Log only the status and the user-facing message; the debug info can contain endpoints and stack traces.
             mtrace('Question generation failed. The external LLM returned code ' . $result->get_code() . ':');
             mtrace($result->get_errormessage());
-            if (!empty($result->get_debuginfo())) {
-                mtrace($result->get_debuginfo());
-            }
             $return['errormessage'] = $result->get_errormessage() ?: get_string('errorselectionprovider', 'qbank_questiongen');
         }
         return $return;

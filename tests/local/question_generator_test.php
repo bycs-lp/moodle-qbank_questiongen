@@ -331,8 +331,14 @@ final class question_generator_test extends \advanced_testcase {
         $this->assertStringContainsString($dataobject->story, $questionobject->storyprompt);
         $this->assertStringNotContainsString('QUESTION GENERATION MODE - CONTENTS', $questionobject->storyprompt);
         $dataobject->pedagogy = 'Compare different causes for age 14';
+        // The requirements are a separate section of the user message, so a system prompt without {{instructions}} keeps them.
+        set_config('systemprompt', '{{primer}}', 'qbank_questiongen');
         $guided = $questiongenerator->generate_question($dataobject, false);
-        $this->assertStringContainsString($dataobject->pedagogy, $guided->instructions);
+        $this->assertStringContainsString("## PEDAGOGICAL REQUIREMENTS\n" . $dataobject->pedagogy, $guided->storyprompt);
+        $this->assertStringContainsString($dataobject->story, $guided->storyprompt);
+        $this->assertStringNotContainsString($dataobject->pedagogy, $guided->systemprompt);
+        $this->assertEquals($presetjson->instructions, $guided->instructions);
+        set_config('systemprompt', question_generator::get_default_system_prompt(), 'qbank_questiongen');
         unset($dataobject->pedagogy);
 
         // Now test if sending questions as context works.
@@ -535,6 +541,42 @@ final class question_generator_test extends \advanced_testcase {
         $this->assertStringNotContainsString('Existing 000', $request);
         $this->assertStringContainsString('Existing 001', $request);
         $this->assertStringContainsString(sprintf('Existing %03d', question_generator::MAX_EXISTING_QUESTIONS), $request);
+    }
+
+    /**
+     * Only the latest version of an existing question is sent, and only if it is ready.
+     */
+    public function test_existing_questions_latest_version(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('provider', 'local_ai_manager', 'qbank_questiongen');
+        $course = $this->getDataGenerator()->create_course();
+        $bank = question_bank_helper::create_default_open_instance($course, 'versions');
+        $generator = $this->getDataGenerator()->get_plugin_generator('core_question');
+        $category = $generator->create_question_category(['contextid' => $bank->context->id]);
+        $statuses = [
+            'Draft' => \core_question\local\bank\question_version_status::QUESTION_STATUS_DRAFT,
+            'Hidden' => \core_question\local\bank\question_version_status::QUESTION_STATUS_HIDDEN,
+            'Ready' => \core_question\local\bank\question_version_status::QUESTION_STATUS_READY,
+        ];
+        foreach ($statuses as $name => $status) {
+            $question = $generator->create_question('shortanswer', null, ['category' => $category->id, 'name' => "$name old"]);
+            $generator->update_question($question, null, ['name' => "$name latest", 'status' => $status]);
+        }
+        $request = '';
+        $questiongenerator = $this->getMockBuilder(question_generator::class)
+            ->setConstructorArgs([$bank->context->id])->onlyMethods(['retrieve_llm_response'])->getMock();
+        $questiongenerator->method('retrieve_llm_response')->willReturnCallback(function ($messages) use (&$request) {
+            $request = json_encode($messages);
+            return ['generatedquestiontext' => '', 'errormessage' => ''];
+        });
+        $data = (object) ['category' => $category->id, 'mode' => story_form::QUESTIONGEN_MODE_TOPIC,
+            'story' => 'A topic', 'primer' => '', 'instructions' => '', 'example' => ''];
+        $questiongenerator->generate_question($data, true);
+        $this->assertStringContainsString('Ready latest', $request);
+        foreach (['Ready old', 'Draft old', 'Draft latest', 'Hidden old', 'Hidden latest'] as $excluded) {
+            $this->assertStringNotContainsString($excluded, $request);
+        }
     }
 
     /**

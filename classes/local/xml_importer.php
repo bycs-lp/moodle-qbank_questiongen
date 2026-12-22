@@ -204,9 +204,9 @@ class xml_importer {
             private function clean_editor_fields(array|object $data): array|object {
                 foreach ($data as $key => $value) {
                     if (is_array($value) && isset($value['text'], $value['format']) && is_string($value['text'])) {
-                        [$value['text'], $value['format']] = $this->clean_html($value['text'], (int) $value['format']);
+                        [$value['text'], $value['format']] = $this->clean_html($value['text'], (string) $value['format']);
                     } else if (is_string($value) && is_object($data) && isset($data->{$key . 'format'})) {
-                        [$value, $format] = $this->clean_html($value, (int) $data->{$key . 'format'});
+                        [$value, $format] = $this->clean_html($value, (string) $data->{$key . 'format'});
                         $data->{$key . 'format'} = $format;
                     } else if (is_array($value) || is_object($value)) {
                         $value = $this->clean_editor_fields($value);
@@ -226,10 +226,10 @@ class xml_importer {
              * Clean one formatted text.
              *
              * @param string $text Text in the given format
-             * @param int $format One of the FORMAT_* constants
+             * @param string $format One of the FORMAT_* constants, which Core defines as strings
              * @return array Cleaned text and its resulting format
              */
-            private function clean_html(string $text, int $format): array {
+            private function clean_html(string $text, string $format): array {
                 if ($format === FORMAT_PLAIN) {
                     return [$text, $format];
                 }

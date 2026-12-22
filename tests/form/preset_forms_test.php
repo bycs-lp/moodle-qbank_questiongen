@@ -109,8 +109,12 @@ final class preset_forms_test extends \advanced_testcase {
         edit_preset_form::mock_submit((array) $preset);
         $form = new edit_preset_form(null, []);
         $this->assertFalse((bool) $form->get_data());
-        $this->assertStringContainsString(get_string('errorpresetcataloguesize', 'qbank_questiongen',
-            display_size(\qbank_questiongen\local\utils::MAX_CATALOGUE_BYTES)), $form->render());
+        $sizeerror = get_string(
+            'errorpresetcataloguesize',
+            'qbank_questiongen',
+            display_size(\qbank_questiongen\local\utils::MAX_CATALOGUE_BYTES)
+        );
+        $this->assertStringContainsString($sizeerror, $form->render());
         // Editing a preset is still possible as long as the resulting catalogue fits.
         $preset->primer = 'Short';
         edit_preset_form::mock_submit((array) $preset);
